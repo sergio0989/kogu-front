@@ -119,6 +119,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     nuevo_cliente: 'Nuevo cliente', spot: 'Spot',
     seguimiento: 'Seguimiento (queda en observación)',
     no_aplica: 'No aplica', completada: 'Completada',
+    con_venta: 'Con venta', sin_venta: 'Sin venta',
   };
 
   // Mes de ventas analizado. No es la fecha de captura: una actividad
@@ -354,6 +355,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const res = await KoguApi.apiFetch(`${BASE}/actividades/${encodeURIComponent(id)}`);
       d = res?.data || res;
+      // Lead de ventas: etapas, folio y cierre viven en crm_actividad_lead.
+      if (d && d.origen === 'lead') {
+        const rl = await KoguApi.apiFetch(`${BASE}/leads/${encodeURIComponent(id)}`);
+        d.lead = (rl?.data || rl)?.lead || null;
+        await cargaLineasLead();
+      }
     } catch (err) { KoguApi.toast(err.message, 'error'); quitarActDeUrl(); return; }
     renderDetalle(d);
   }
@@ -406,7 +413,157 @@ document.addEventListener('DOMContentLoaded', async () => {
       </details>`;
   }
 
+  // ── Lead de ventas en el detalle ─────────────────────────────
+  // Flujo: Recibido → Contactado → (Pendiente de CRM) → Registrado en CRM → Cierre.
+  const ETAPAS_LEAD = [['recibido', 'Recibido'], ['contactado', 'Contactado'],
+    ['pendiente_crm', 'Pendiente de CRM'], ['registrado_crm', 'Registrado en CRM']];
+  const MEDIO_TXT = { correo: 'Correo', whatsapp: 'WhatsApp', linkedin: 'LinkedIn', llamada: 'Llamada', visita: 'Visita' };
+  const CIERRE_TXT = { con_venta_proyecto: 'Con venta · proyecto', con_venta_spot: 'Con venta · spot (sin proyecto)', sin_venta: 'Sin venta' };
+  const MOTIVO_TXT = { sin_respuesta: 'Sin respuesta', no_le_interesa: 'No le interesa', no_es_mercado: 'No es nuestro mercado',
+    muestra_no_cumplio: 'La muestra no cumplió', tiempo_respuesta: 'Tiempo de respuesta', precio: 'Precio', otro: 'Otro' };
+  const PERIODO_TXT = { mes: 'al mes', pedido: 'por pedido', anio: 'al año' };
+  let lineasLead = null;
+  async function cargaLineasLead() {
+    if (lineasLead) return;
+    try {
+      const r = await KoguApi.apiFetch(`${BASE}/leads/lineas`);
+      const arr = r?.data || r;
+      lineasLead = Array.isArray(arr) ? arr : [];
+    } catch (_) { lineasLead = []; }
+  }
+  const lineaTxt = clave => (lineasLead || []).find(x => x.clave === clave)?.nombre || clave;
+  const stepperLead = (d) => {
+    const l = d.lead || {};
+    const cerrado = d.estado === 'cerrada' || d.estado === 'cancelada';
+    const cur = cerrado ? ETAPAS_LEAD.length : Math.max(0, ETAPAS_LEAD.findIndex(([k]) => k === l.etapa));
+    const step = (i, lbl) => {
+      const cls = i < cur ? 'done' : (i === cur ? 'current' : '');
+      return `<div class="ot-step ${cls}"><div class="ot-dot">${i < cur ? '✓' : i + 1}</div><div class="ot-lbl">${esc(lbl)}</div></div>`;
+    };
+    const line = i => `<div class="ot-line${i < cur ? ' done' : ''}"></div>`;
+    const cierreLbl = d.estado === 'cancelada' ? 'Cancelado' : (l.cierre_tipo ? (l.cierre_tipo === 'sin_venta' ? 'Sin venta' : 'Con venta') : 'Cierre');
+    const cierre = cerrado
+      ? `<div class="ot-step ${d.estado === 'cancelada' || l.cierre_tipo === 'sin_venta' ? 'cancel' : 'done'}"><div class="ot-dot">${d.estado === 'cancelada' ? '✕' : '✓'}</div><div class="ot-lbl">Cierre · ${esc(cierreLbl)}</div></div>`
+      : `<div class="ot-step"><div class="ot-dot">${ETAPAS_LEAD.length + 1}</div><div class="ot-lbl">Cierre</div></div>`;
+    return `<div class="ot-stepper" id="crmLeadStepper" style="margin-top:14px">
+      ${ETAPAS_LEAD.map(([, lbl], i) => step(i, lbl) + line(i)).join('')}${cierre}</div>`;
+  };
+  const leadInfoHtml = (d) => {
+    const l = d.lead || {};
+    const vol = l.volumen_estimado != null && l.volumen_estimado !== ''
+      ? `${Number(l.volumen_estimado).toLocaleString('es-MX')} kg${l.volumen_periodo ? ' ' + (PERIODO_TXT[l.volumen_periodo] || l.volumen_periodo) : ''}` : null;
+    const folio = l.folio_crm ? `${l.folio_crm}${l.folio_crm_fecha ? ' · ' + fmtDay(l.folio_crm_fecha) : ''}${l.folio_crm_nota ? ' · ' + l.folio_crm_nota : ''}` : null;
+    const cierre = l.cierre_tipo
+      ? `${CIERRE_TXT[l.cierre_tipo] || l.cierre_tipo}${l.cierre_tipo === 'con_venta_proyecto' && l.folio_crm ? ' ' + l.folio_crm : ''}${l.motivo_sin_venta ? ' · ' + (MOTIVO_TXT[l.motivo_sin_venta] || l.motivo_sin_venta) : ''}${l.venta_nota ? ' · ' + l.venta_nota : ''}`
+      : null;
+    return `<div class="card" id="crmLeadInfo">
+      <div class="crm-sech">Lead de ventas</div>
+      <div class="kv kv-2">
+        ${field('Canal', l.canal_nombre)}
+        ${field('Recepción', l.fecha_recepcion ? `${fmtDay(l.fecha_recepcion)}${l.fecha_estimada ? ' (estimada)' : ''}` : null)}
+        ${field('Línea', l.linea_clave ? lineaTxt(l.linea_clave) : null)}
+        ${field('Volumen estimado', vol)}
+        ${field('Primer contacto', l.contacto_medio ? `${MEDIO_TXT[l.contacto_medio] || l.contacto_medio}${l.contactado_at ? ' · ' + fmtDay(l.contactado_at) : ''}` : null)}
+        ${field('Folio CRM', folio)}
+      </div>
+      ${field('Producto de interés', l.producto_interes, true)}
+      ${l.mensaje_cliente ? field('Qué pidió el cliente', l.mensaje_cliente, true) : ''}
+      ${l.pendiente_crm_nota ? field('Pendiente de CRM', l.pendiente_crm_nota, true) : ''}
+      ${cierre ? field('Cierre', cierre, true) : ''}
+    </div>`;
+  };
+  const leadAccionesHtml = (d) => {
+    const l = d.lead || {};
+    const opt = (o, txt) => Object.entries(o).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+    const partes = [];
+    if (l.etapa === 'recibido') {
+      partes.push(`<div><div class="label-text">Primer contacto</div>
+        <div style="display:flex;gap:8px;margin-top:4px"><select class="select" id="crmLeadMedio"><option value="">— medio —</option>${opt(MEDIO_TXT)}</select>
+        <button class="btn" id="crmLeadContactado" style="white-space:nowrap">Marcar contactado</button></div></div>`);
+    }
+    if (l.etapa === 'contactado') {
+      partes.push(`<div><div class="label-text">Pendiente de CRM <span style="color:var(--muted);font-weight:400">(opcional)</span></div>
+        <textarea class="input" id="crmLeadPendNota" rows="2" style="margin-top:4px" placeholder="¿Qué información falta para dar de alta el proyecto?"></textarea>
+        <button class="btn" id="crmLeadPendiente" style="width:100%;margin-top:6px">Marcar pendiente de CRM</button></div>`);
+    }
+    if (['contactado', 'pendiente_crm', 'registrado_crm'].includes(l.etapa)) {
+      const corrige = l.etapa === 'registrado_crm';
+      partes.push(`<div><div class="label-text">${corrige ? 'Corregir folio del proyecto' : 'Registrado en CRM'}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
+          <input class="input" id="crmLeadFolio" inputmode="numeric" placeholder="Folio (ej. 2573)" value="${esc(l.folio_crm ?? '')}"/>
+          <input class="input" id="crmLeadFolioFecha" type="date" value="${esc(l.folio_crm_fecha || hoyMx())}"/></div>
+        <input class="input" id="crmLeadFolioNota" placeholder="¿Qué se registró?" style="margin-top:6px"/>
+        <button class="btn" id="crmLeadRegistrar" style="width:100%;margin-top:6px">${corrige ? 'Corregir folio' : 'Registrar folio'}</button></div>`);
+    }
+    if (puedeCerrar) {
+      partes.push(`<div><div class="label-text">Cierre del lead</div>
+        <select class="select" id="crmLeadCierreTipo" style="margin-top:4px"><option value="">—</option>${opt(CIERRE_TXT)}</select>
+        <select class="select" id="crmLeadMotivo" style="margin-top:6px;display:none"><option value="">— motivo —</option>${opt(MOTIVO_TXT)}</select>
+        <textarea class="input" id="crmLeadVentaNota" rows="2" style="margin-top:6px" placeholder="Qué se vendió / comentario del cierre"></textarea>
+        <button class="btn primary" id="crmLeadCerrar" style="width:100%;margin-top:8px">Cerrar lead</button></div>`);
+    }
+    return partes.join('');
+  };
+
+  function bindLead(d, refresh) {
+    const $l = id => document.getElementById(id);
+    const enviar = (btn, ruta, body, msg) => KoguUi.withLoading(btn, async () => {
+      try {
+        const r = await KoguApi.apiFetch(`${BASE}/leads/${encodeURIComponent(d.actividad_id)}/${ruta}`, { method: 'POST', body: JSON.stringify(body) });
+        // toast muestra uno a la vez: el aviso (folio en otro lead) va en el mismo mensaje.
+        const aviso = (r?.data || r)?.aviso;
+        if (aviso) KoguApi.toast(`${msg}. Ojo: ${aviso.message}`, 'info');
+        else KoguApi.toast(msg, 'success');
+        await refresh();
+      } catch (err) { KoguApi.toast(err.message, 'error'); }
+    }, 'Guardando…');
+    const bContact = $l('crmLeadContactado');
+    if (bContact) bContact.onclick = (e) => {
+      const medio = $l('crmLeadMedio').value;
+      if (!medio) { KoguApi.toast('Indica el medio del primer contacto', 'error'); return; }
+      return enviar(e.target, 'etapa', { etapa: 'contactado', medio }, 'Lead contactado');
+    };
+    const bPend = $l('crmLeadPendiente');
+    if (bPend) bPend.onclick = (e) => {
+      const nota = $l('crmLeadPendNota').value.trim();
+      if (!nota) { KoguApi.toast('Escribe qué información falta para dar de alta el proyecto', 'error'); return; }
+      return enviar(e.target, 'etapa', { etapa: 'pendiente_crm', nota }, 'Lead pendiente de CRM');
+    };
+    const bReg = $l('crmLeadRegistrar');
+    if (bReg) bReg.onclick = (e) => {
+      const folio = $l('crmLeadFolio').value.trim();
+      if (!/^\d{1,9}$/.test(folio) || Number(folio) <= 0) { KoguApi.toast('El folio del proyecto es un número (ej. 2573)', 'error'); return; }
+      const body = { etapa: 'registrado_crm', folio };
+      const fecha = $l('crmLeadFolioFecha').value;
+      const nota = $l('crmLeadFolioNota').value.trim();
+      if (fecha) body.fecha = fecha;
+      if (nota) body.nota = nota;
+      return enviar(e.target, 'etapa', body, 'Folio registrado');
+    };
+    const tipoSel = $l('crmLeadCierreTipo');
+    if (tipoSel) tipoSel.addEventListener('change', () => {
+      $l('crmLeadMotivo').style.display = tipoSel.value === 'sin_venta' ? '' : 'none';
+    });
+    const bCerrar = $l('crmLeadCerrar');
+    if (bCerrar) bCerrar.onclick = (e) => {
+      const tipo = tipoSel.value;
+      const nota = $l('crmLeadVentaNota').value.trim();
+      const motivo = $l('crmLeadMotivo').value;
+      if (!tipo) { KoguApi.toast('Indica si el lead cerró con venta o sin venta', 'error'); return; }
+      if (tipo === 'con_venta_proyecto' && !(d.lead && d.lead.folio_crm)) {
+        KoguApi.toast('Una venta con proyecto necesita el folio del CRM; si fue una venta única, ciérrala como venta spot', 'error'); return;
+      }
+      if (tipo === 'con_venta_spot' && !nota) { KoguApi.toast('Escribe qué se vendió en la venta spot', 'error'); return; }
+      if (tipo === 'sin_venta' && !motivo) { KoguApi.toast('Elige el motivo por el que no hubo venta', 'error'); return; }
+      const body = { cierre_tipo: tipo };
+      if (nota) body.venta_nota = nota;
+      if (tipo === 'sin_venta') body.motivo = motivo;
+      return enviar(e.target, 'cerrar', body, 'Lead cerrado');
+    };
+  }
+
   function renderDetalle(d) {
+    const esLead = d.origen === 'lead' && !!d.lead;
     const kb = n => n ? `${(Number(n) / 1024).toFixed(0)} KB` : '';
     const coments = (d.comentarios || []).length ? `<div class="ot-timeline">${(d.comentarios || []).map(x => `
       <div class="ot-ev ev-nota">
@@ -469,7 +626,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               </div>
               <div style="flex:1 1 440px;min-width:300px;display:flex;flex-direction:column;align-items:flex-end;gap:6px">
                 <button class="btn" id="crmActClose">Cerrar ✕</button>
-                <div style="width:100%">${stepperAct(d.estado)}</div>
+                <div style="width:100%">${esLead ? stepperLead(d) : stepperAct(d.estado)}</div>
               </div>
             </div>
           </div>
@@ -488,6 +645,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
           <div class="crm-body">
             <div class="crm-main">
+              ${esLead ? leadInfoHtml(d) : ''}
               <div class="crm-main-top" style="grid-template-columns:${snapshotHtml(d.snapshot) ? '1fr 1fr' : '1fr'}">
                 <div class="card">
                   ${field('Nota / plan de acción', d.descripcion, true)}
@@ -529,13 +687,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <div class="crm-sech">Acciones</div>
                 <div style="display:flex;flex-direction:column;gap:12px">
                   <div style="display:flex;gap:8px;flex-wrap:wrap">
-                    ${d.estado === 'abierta' ? '<button class="btn" id="crmTomar">Tomar (en proceso)</button>' : ''}
+                    ${d.estado === 'abierta' && !esLead ? '<button class="btn" id="crmTomar">Tomar (en proceso)</button>' : ''}
                     <button class="btn" id="crmCancelar">Cancelar</button>
                   </div>
                   <div><div class="label-text">Nueva vigencia</div>
                     <div style="display:flex;gap:8px;margin-top:4px"><input class="input" id="crmFechaLim" type="date" value="${esc(diaInput(d.fecha_limite))}"/><button class="btn" id="crmGuardarVig" style="white-space:nowrap">Actualizar</button></div>
                   </div>
-                  <div><div class="label-text">Resultado al cerrar</div>
+                  ${esLead ? leadAccionesHtml(d) : `<div><div class="label-text">Resultado al cerrar</div>
                     <select class="select" id="crmResultado" style="margin-top:4px">
                       <option value="">—</option>
                       <optgroup label="Comportamiento del cliente">
@@ -554,7 +712,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                       </optgroup>
                     </select>
                     <button class="btn primary" id="crmCerrar" style="width:100%;margin-top:8px">Cerrar actividad</button>
-                  </div>
+                  </div>`}
                 </div>
               </div>` : (puedeCerrar ? `
               <div class="crm-block">
@@ -805,7 +963,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!f) { KoguApi.toast('Elige una fecha para la nueva vigencia', 'error'); return Promise.resolve(); }
         return KoguUi.withLoading(e.target, () => patch({ fecha_limite: f }, 'Vigencia actualizada'), 'Guardando…').catch(err => KoguApi.toast(err.message, 'error'));
       };
-      document.getElementById('crmCerrar').onclick = (e) => {
+      if (esLead) bindLead(d, refresh);
+      const btnCerrar = document.getElementById('crmCerrar');
+      if (btnCerrar) btnCerrar.onclick = (e) => {
         const r = document.getElementById('crmResultado').value;
         if (!r) { KoguApi.toast('Elige un resultado para cerrar', 'error'); return; }
         KoguUi.withLoading(e.target, () => patch({ estado: 'cerrada', resultado: r }, 'Actividad cerrada'), 'Cerrando…').catch(err => KoguApi.toast(err.message, 'error'));
