@@ -1067,7 +1067,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     let lt;
     const lhide = () => { lbox.style.display = 'none'; lbox.innerHTML = ''; };
     lcli.addEventListener('input', () => {
-      leadCli = null; $n('crmLeadCliSel').textContent = '';
+      leadCli = null; $n('crmLeadCliSel').textContent = ''; $n('crmLeadCliSel').style.color = '';
       clearTimeout(lt);
       const q = lcli.value.trim();
       if (!q) { lhide(); return; }
@@ -1079,15 +1079,17 @@ document.addEventListener('DOMContentLoaded', async () => {
             lbox.innerHTML = `<div style="padding:7px 10px;font-size:12px;color:var(--muted)">Sin coincidencias. Usa “+ Prospecto nuevo”.</div>`;
             lbox.style.display = 'block'; return;
           }
-          lbox.innerHTML = arr.map(x => `<div data-cid="${esc(x.cliente_id)}" data-nom="${esc(x.nombre)}" style="padding:7px 10px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--line)">${esc(x.nombre)}
-            <span style="color:var(--muted);font-size:11px">· ${esc(x.estatus_comercial === 'prospecto' ? 'Prospecto' : (x.cve_cte || 'Cliente'))}${x.agente_nombre ? ' · ' + esc(x.agente_nombre) : ''}</span></div>`).join('');
+          lbox.innerHTML = arr.map(x => `<div data-cid="${esc(x.cliente_id)}" data-nom="${esc(x.nombre)}" data-vivo="${esc(x.lead_vivo_id || '')}" style="padding:7px 10px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--line)">${esc(x.nombre)}
+            <span style="color:var(--muted);font-size:11px">· ${esc(x.estatus_comercial === 'prospecto' ? 'Prospecto' : (x.cve_cte || 'Cliente'))}${x.agente_nombre ? ' · ' + esc(x.agente_nombre) : ''}</span>${x.lead_vivo_id ? ' <span style="color:#b45309;font-size:11px;font-weight:700">· lead abierto</span>' : ''}</div>`).join('');
           lbox.style.display = 'block';
           lbox.querySelectorAll('[data-cid]').forEach(el => el.onmousedown = (ev) => {
             ev.preventDefault();
-            leadCli = { cliente_id: el.dataset.cid, nombre: el.dataset.nom };
+            leadCli = { cliente_id: el.dataset.cid, nombre: el.dataset.nom, lead_vivo_id: el.dataset.vivo || null };
             leadNuevo = false; $n('crmLeadProspBox').style.display = 'none';
             lcli.value = el.dataset.nom;
-            $n('crmLeadCliSel').textContent = 'Seleccionado';
+            const sel = $n('crmLeadCliSel');
+            sel.textContent = leadCli.lead_vivo_id ? 'Ya tiene un lead abierto: síguelo desde la lista de actividades.' : 'Seleccionado';
+            sel.style.color = leadCli.lead_vivo_id ? '#b45309' : '';
             lhide();
           });
         } catch (_) { lhide(); }
@@ -1109,6 +1111,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (!canalId) { KoguApi.toast('Elige el canal por el que llegó el lead', 'error'); return; }
       const nomNuevo = $n('crmLeadProspNombre').value.trim();
       if (!leadCli && !(leadNuevo && nomNuevo)) { KoguApi.toast('Elige un prospecto o cliente, o da de alta un prospecto nuevo', 'error'); return; }
+      if (leadCli && leadCli.lead_vivo_id) { KoguApi.toast(`${leadCli.nombre} ya tiene un lead abierto`, 'error'); return; }
       const val = id => $n(id).value.trim();
       const body = { canal_id: canalId };
       if (val('crmLeadFecha')) body.fecha_recepcion = val('crmLeadFecha');

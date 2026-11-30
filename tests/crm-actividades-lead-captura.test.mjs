@@ -48,7 +48,10 @@ const LINEAS = [
 // Prospecto que ya existe (Cosmos: Estanques Praderas y Flores).
 const CLIENTES = [
   { cliente_id: 'cli-praderas', nombre: 'Estanques Praderas Y Flores', cve_cte: null,
-    estatus_comercial: 'prospecto', agente_nombre: 'Daurin Paredes' },
+    estatus_comercial: 'prospecto', agente_nombre: 'Daurin Paredes', lead_vivo_id: null },
+  // Mismo prospecto pero ya con lead abierto (el backend manda lead_vivo_id).
+  { cliente_id: 'cli-praderas-vivo', nombre: 'Estanques Praderas Y Flores (con lead)', cve_cte: null,
+    estatus_comercial: 'prospecto', agente_nombre: 'Daurin Paredes', lead_vivo_id: 'act-praderas' },
 ];
 
 async function arranca({ permisos = ['crm.actividades.read', 'crm.actividades.create'], falloPost = null } = {}) {
@@ -229,6 +232,23 @@ await check('Prospecto existente: busca en /leads/clientes y manda cliente_id', 
   assert.equal(posts.length, 1, 'no hubo POST');
   assert.equal(posts[0].body.cliente_id, 'cli-praderas');
   assert.ok(!posts[0].body.prospecto, 'no debe mandar prospecto si eligió uno existente');
+});
+
+await check('Prospecto con lead abierto: la lista lo marca y al elegirlo avisa y no deja guardar', async () => {
+  const { window, $, abreLead, escribe, posts, avisos, espera } = await arranca();
+  await abreLead();
+  escribe('crmLeadCanal', 'can-cosmos');
+  escribe('crmLeadCli', 'praderas');
+  await espera(400);
+  const it = $('crmLeadCliBox')?.querySelector('[data-cid="cli-praderas-vivo"]');
+  assert.ok(it, 'no aparece en la lista');
+  assert.match(it.textContent, /lead abierto/i, 'la lista no marca que ya tiene lead abierto');
+  it.dispatchEvent(new window.Event('mousedown'));
+  assert.match($('crmLeadCliSel').textContent, /lead abierto/i, 'no avisa junto al nombre');
+  $('crmNuevaGuardar').click();
+  await espera(100);
+  assert.equal(posts.length, 0, 'mandó un lead duplicado');
+  assert.ok(avisos.some((a) => /^error: .*lead abierto/i.test(a)), `sin aviso: ${avisos.join(' / ')}`);
 });
 
 await check('Sin canal: avisa y no manda nada', async () => {
