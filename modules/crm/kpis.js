@@ -109,6 +109,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           <option value="mi-panel">Radar · Mi panel</option>
           <option value="manual">Manual</option>
           <option value="comex-recon">Comex</option>
+          <option value="lead">Lead de ventas</option>
         </select>
       </div>
       <div><div class="label-text">Agente</div>

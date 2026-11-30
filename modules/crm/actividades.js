@@ -32,6 +32,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           <option value="mi-panel">Radar · Mi panel</option>
           <option value="manual">Manual</option>
           <option value="comex-recon">Comex</option>
+          <option value="lead">Lead de ventas</option>
         </select>
       </div>
       <div><div class="label-text">Agente</div>
@@ -128,7 +129,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const m = String(v || '').match(/^(\d{4})-(\d{2})/);
     return m ? `${MESES_CORTOS[Number(m[2]) - 1]} ${m[1]}` : '—';
   };
-  const ORIGEN_TXT = { 'mi-panel': 'Radar · Mi panel', 'bandeja-riesgo': 'Radar · Bandeja', 'manual': 'Manual' };
+  const ORIGEN_TXT = { 'mi-panel': 'Radar · Mi panel', 'bandeja-riesgo': 'Radar · Bandeja', 'manual': 'Manual', 'lead': 'Lead de ventas' };
 
   const miniCard = (lbl, val, hint = '', color = '') => `
     <div style="border:1px solid var(--line);border-radius:10px;padding:9px 12px">
@@ -149,6 +150,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Re abrir pide el mismo permiso que cerrar (el servidor lo vuelve a validar).
   const puedeCerrar = KoguShell.hasPerm(b, 'crm.actividades.close');
   const puedeElegirAgente = puedeAdmin || puedeAsignar;
+  // "Hoy" en hora de México: a las 23:30 de aquí, UTC ya es mañana (R1).
+  const hoyMx = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const hoyMas = n => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
   // Texto blanco/negro según luminancia del color de fondo.
@@ -897,6 +900,13 @@ document.addEventListener('DOMContentLoaded', async () => {
             <button class="btn" id="crmNuevaClose">✕</button>
           </div>
           <div style="padding:20px 24px;display:flex;flex-direction:column;gap:15px">
+            <div style="display:flex;gap:6px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--bg,#f8fafc)">
+              <button type="button" class="btn primary" id="crmNuevaTipoDirecta" style="flex:1">Directa</button>
+              <button type="button" class="btn" id="crmNuevaTipoLead" style="flex:1">Lead de ventas</button>
+            </div>
+            ${puedeElegirAgente ? `<div><div class="label-text">Agente responsable <span style="color:var(--muted);font-weight:400">(${puedeAdmin ? 'opcional' : 'requerido'})</span></div>
+              <select class="select" id="crmNuevaAgente" style="width:100%;margin-top:4px"><option value="">${puedeAdmin ? '— sin agente (general) —' : '— selecciona agente —'}</option></select></div>` : ''}
+            <div id="crmNuevaDirecta" style="display:flex;flex-direction:column;gap:15px">
             <div>
               <div class="label-text">Cliente <span style="color:var(--muted);font-weight:400">(opcional)</span></div>
               <div style="position:relative;margin-top:4px">
@@ -905,11 +915,54 @@ document.addEventListener('DOMContentLoaded', async () => {
               </div>
               <div id="crmNuevaCliSel" class="hint" style="color:var(--muted);font-size:12px;margin-top:4px"></div>
             </div>
-            ${puedeElegirAgente ? `<div><div class="label-text">Agente responsable <span style="color:var(--muted);font-weight:400">(${puedeAdmin ? 'opcional' : 'requerido'})</span></div>
-              <select class="select" id="crmNuevaAgente" style="width:100%;margin-top:4px"><option value="">${puedeAdmin ? '— sin agente (general) —' : '— selecciona agente —'}</option></select></div>` : ''}
             <div><div class="label-text">Título</div><input class="input" id="crmNuevaTitulo" placeholder="Título de la actividad" style="width:100%;margin-top:4px"/></div>
             <div><div class="label-text">Nota / plan de acción</div><textarea class="input" id="crmNuevaNota" rows="3" placeholder="¿Qué se va a hacer?" style="width:100%;margin-top:4px"></textarea></div>
             <div><div class="label-text">Vigencia (fecha límite)</div><input class="input" id="crmNuevaFecha" type="date" value="${hoyMas(15)}" style="width:100%;margin-top:4px"/></div>
+            </div>
+            <div id="crmLeadForm" style="display:none;flex-direction:column;gap:15px">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                <div><div class="label-text">Canal</div>
+                  <select class="select" id="crmLeadCanal" style="width:100%;margin-top:4px"><option value="">— ¿por dónde llegó? —</option></select></div>
+                <div><div class="label-text">Fecha de recepción</div>
+                  <input class="input" id="crmLeadFecha" type="date" value="${hoyMx()}" style="width:100%;margin-top:4px"/>
+                  <div id="crmLeadFechaHint" class="hint" style="color:var(--muted);font-size:11px;margin-top:3px">La del correo con la solicitud.</div></div>
+              </div>
+              <div>
+                <div class="label-text">Prospecto o cliente</div>
+                <div style="position:relative;margin-top:4px">
+                  <input class="input" id="crmLeadCli" placeholder="Busca por nombre, RFC o clave…" autocomplete="off" style="width:100%"/>
+                  <div id="crmLeadCliBox" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:5;background:var(--panel,#fff);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);max-height:200px;overflow:auto;margin-top:2px"></div>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;gap:8px">
+                  <div id="crmLeadCliSel" class="hint" style="color:var(--muted);font-size:12px"></div>
+                  <button type="button" class="btn" id="crmLeadNuevoProsp" style="font-size:12px;padding:3px 10px">+ Prospecto nuevo</button>
+                </div>
+                <div id="crmLeadProspBox" style="display:none;grid-template-columns:2fr 1fr;gap:10px;margin-top:8px;padding:10px;border:1px dashed var(--line);border-radius:8px">
+                  <div><div class="label-text">Empresa (prospecto nuevo)</div><input class="input" id="crmLeadProspNombre" style="width:100%;margin-top:4px"/></div>
+                  <div><div class="label-text">RFC <span style="color:var(--muted);font-weight:400">(opcional)</span></div><input class="input" id="crmLeadProspRfc" maxlength="13" style="width:100%;margin-top:4px;text-transform:uppercase"/></div>
+                </div>
+              </div>
+              <div>
+                <div class="label-text">Contacto <span style="color:var(--muted);font-weight:400">(opcional)</span></div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px">
+                  <input class="input" id="crmLeadContNombre" placeholder="Nombre"/>
+                  <input class="input" id="crmLeadContPuesto" placeholder="Puesto"/>
+                  <input class="input" id="crmLeadContTel" placeholder="Teléfono"/>
+                  <input class="input" id="crmLeadContEmail" type="email" placeholder="Correo"/>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 2fr;gap:12px">
+                <div><div class="label-text">Línea</div>
+                  <select class="select" id="crmLeadLinea" style="width:100%;margin-top:4px"><option value="">— sin línea —</option></select></div>
+                <div><div class="label-text">Producto de interés</div><input class="input" id="crmLeadProducto" style="width:100%;margin-top:4px"/></div>
+              </div>
+              <div><div class="label-text">Qué pidió el cliente</div><textarea class="input" id="crmLeadMensaje" rows="3" placeholder="Uso del producto, especificaciones, lo que dice el correo…" style="width:100%;margin-top:4px"></textarea></div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                <div><div class="label-text">Volumen estimado (kg) <span style="color:var(--muted);font-weight:400">(opcional)</span></div><input class="input" id="crmLeadVolumen" type="number" min="0" step="any" style="width:100%;margin-top:4px"/></div>
+                <div><div class="label-text">Por</div><select class="select" id="crmLeadPeriodo" style="width:100%;margin-top:4px">
+                  <option value="">—</option><option value="mes">Mes</option><option value="pedido">Pedido</option><option value="anio">Año</option></select></div>
+              </div>
+            </div>
           </div>
           <div style="padding:16px 24px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end">
             <button class="btn" id="crmNuevaCancel">Cancelar</button>
@@ -962,7 +1015,133 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
     cli.addEventListener('blur', () => setTimeout(hide, 150));
 
+    // ── Lead de ventas ──────────────────────────────────────────
+    let tipo = 'directa';
+    let canales = [];
+    let leadCargado = false;
+    let leadCli = null;       // prospecto/cliente existente elegido
+    let leadNuevo = false;    // alta de prospecto nuevo
+    const $n = id => document.getElementById(id);
+    const ponTipo = (t) => {
+      tipo = t;
+      const esLead = t === 'lead';
+      $n('crmNuevaDirecta').style.display = esLead ? 'none' : 'flex';
+      $n('crmLeadForm').style.display = esLead ? 'flex' : 'none';
+      $n('crmNuevaTipoDirecta').className = esLead ? 'btn' : 'btn primary';
+      $n('crmNuevaTipoLead').className = esLead ? 'btn primary' : 'btn';
+      $n('crmNuevaGuardar').textContent = esLead ? 'Crear lead' : 'Crear actividad';
+      if (esLead && !leadCargado) { leadCargado = true; cargaCatalogosLead(); }
+    };
+    const cargaCatalogosLead = () => {
+      KoguApi.apiFetch(`${BASE}/leads/canales`).then(res => {
+        canales = res?.data || res || [];
+        const s = $n('crmLeadCanal');
+        if (s) s.innerHTML = '<option value="">— ¿por dónde llegó? —</option>'
+          + canales.map(x => `<option value="${esc(x.canal_id)}">${esc(x.nombre)}${x.es_evento ? ' · evento' : ''}</option>`).join('');
+      }).catch(() => {});
+      KoguApi.apiFetch(`${BASE}/leads/lineas`).then(res => {
+        const ls = res?.data || res || [];
+        const s = $n('crmLeadLinea');
+        if (s) s.innerHTML = '<option value="">— sin línea —</option>'
+          + ls.map(x => `<option value="${esc(x.clave)}">${esc(x.nombre)}</option>`).join('');
+      }).catch(() => {});
+    };
+    $n('crmNuevaTipoDirecta').onclick = () => ponTipo('directa');
+    $n('crmNuevaTipoLead').onclick = () => ponTipo('lead');
+
+    // Canal evento → la fecha es la del evento; portal/web → la del correo.
+    $n('crmLeadCanal').addEventListener('change', () => {
+      const cn = canales.find(x => x.canal_id === $n('crmLeadCanal').value);
+      const f = $n('crmLeadFecha');
+      const h = $n('crmLeadFechaHint');
+      if (cn && cn.es_evento && cn.fecha_evento) {
+        f.value = String(cn.fecha_evento).slice(0, 10);
+        h.textContent = 'Día del evento.';
+      } else {
+        h.textContent = 'La del correo con la solicitud.';
+      }
+    });
+
+    const lcli = $n('crmLeadCli');
+    const lbox = $n('crmLeadCliBox');
+    let lt;
+    const lhide = () => { lbox.style.display = 'none'; lbox.innerHTML = ''; };
+    lcli.addEventListener('input', () => {
+      leadCli = null; $n('crmLeadCliSel').textContent = '';
+      clearTimeout(lt);
+      const q = lcli.value.trim();
+      if (!q) { lhide(); return; }
+      lt = setTimeout(async () => {
+        try {
+          const res = await KoguApi.apiFetch(`${BASE}/leads/clientes?q=${encodeURIComponent(q)}`);
+          const arr = res?.data || res || [];
+          if (!arr.length) {
+            lbox.innerHTML = `<div style="padding:7px 10px;font-size:12px;color:var(--muted)">Sin coincidencias. Usa “+ Prospecto nuevo”.</div>`;
+            lbox.style.display = 'block'; return;
+          }
+          lbox.innerHTML = arr.map(x => `<div data-cid="${esc(x.cliente_id)}" data-nom="${esc(x.nombre)}" style="padding:7px 10px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--line)">${esc(x.nombre)}
+            <span style="color:var(--muted);font-size:11px">· ${esc(x.estatus_comercial === 'prospecto' ? 'Prospecto' : (x.cve_cte || 'Cliente'))}${x.agente_nombre ? ' · ' + esc(x.agente_nombre) : ''}</span></div>`).join('');
+          lbox.style.display = 'block';
+          lbox.querySelectorAll('[data-cid]').forEach(el => el.onmousedown = (ev) => {
+            ev.preventDefault();
+            leadCli = { cliente_id: el.dataset.cid, nombre: el.dataset.nom };
+            leadNuevo = false; $n('crmLeadProspBox').style.display = 'none';
+            lcli.value = el.dataset.nom;
+            $n('crmLeadCliSel').textContent = 'Seleccionado';
+            lhide();
+          });
+        } catch (_) { lhide(); }
+      }, 250);
+    });
+    lcli.addEventListener('blur', () => setTimeout(lhide, 150));
+    $n('crmLeadNuevoProsp').onclick = () => {
+      leadNuevo = !leadNuevo;
+      $n('crmLeadProspBox').style.display = leadNuevo ? 'grid' : 'none';
+      if (leadNuevo) {
+        leadCli = null; $n('crmLeadCliSel').textContent = '';
+        if (!$n('crmLeadProspNombre').value) $n('crmLeadProspNombre').value = lcli.value.trim();
+        $n('crmLeadProspNombre').focus();
+      }
+    };
+
+    const guardarLead = async () => {
+      const canalId = $n('crmLeadCanal').value;
+      if (!canalId) { KoguApi.toast('Elige el canal por el que llegó el lead', 'error'); return; }
+      const nomNuevo = $n('crmLeadProspNombre').value.trim();
+      if (!leadCli && !(leadNuevo && nomNuevo)) { KoguApi.toast('Elige un prospecto o cliente, o da de alta un prospecto nuevo', 'error'); return; }
+      const val = id => $n(id).value.trim();
+      const body = { canal_id: canalId };
+      if (val('crmLeadFecha')) body.fecha_recepcion = val('crmLeadFecha');
+      if (leadCli) body.cliente_id = leadCli.cliente_id;
+      else body.prospecto = { nombre: nomNuevo, ...(val('crmLeadProspRfc') ? { rfc: val('crmLeadProspRfc').toUpperCase() } : {}) };
+      if (val('crmLeadContNombre')) {
+        body.contacto = { nombre: val('crmLeadContNombre') };
+        if (val('crmLeadContPuesto')) body.contacto.puesto = val('crmLeadContPuesto');
+        if (val('crmLeadContTel')) body.contacto.telefono = val('crmLeadContTel');
+        if (val('crmLeadContEmail')) body.contacto.email = val('crmLeadContEmail');
+      }
+      if (val('crmLeadLinea')) body.linea_clave = val('crmLeadLinea');
+      if (val('crmLeadProducto')) body.producto_interes = val('crmLeadProducto');
+      if (val('crmLeadMensaje')) body.mensaje_cliente = val('crmLeadMensaje');
+      if (val('crmLeadVolumen')) body.volumen_estimado = Number(val('crmLeadVolumen'));
+      if (val('crmLeadPeriodo')) body.volumen_periodo = val('crmLeadPeriodo');
+      if (puedeElegirAgente) {
+        const ag = $n('crmNuevaAgente')?.value || '';
+        if (ag) body.agente_id = ag;
+      }
+      try {
+        await KoguApi.apiFetch(`${BASE}/leads`, { method: 'POST', body: JSON.stringify(body) });
+        KoguApi.toast('Lead creado', 'success');
+        close();
+        await loadKpis(); await load();
+      } catch (err) {
+        // El modal se queda abierto: no se pierde lo capturado.
+        KoguApi.toast(err.message, 'error');
+      }
+    };
+
     document.getElementById('crmNuevaGuardar').onclick = (e) => KoguUi.withLoading(e.target, async () => {
+      if (tipo === 'lead') { await guardarLead(); return; }
       const titulo = document.getElementById('crmNuevaTitulo').value.trim();
       const nota = document.getElementById('crmNuevaNota').value.trim();
       const fecha = document.getElementById('crmNuevaFecha').value;

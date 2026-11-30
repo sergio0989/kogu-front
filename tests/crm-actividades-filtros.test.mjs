@@ -108,7 +108,8 @@ await check('cada filtro tiene su etiqueta: Desde · Hasta · Origen · Agente �
 await check('Origen y Severidad ofrecen las mismas opciones que KPIs', async () => {
   const { $ } = await arranca();
   const ops = (id) => [...($(id)?.options || [])].map((o) => o.value);
-  assert.deepEqual(ops('filOrigen'), ['', 'mi-panel', 'manual', 'comex-recon']);
+  // 30-nov-2026: se agrega el origen 'lead' (Lead de ventas, L1), en Actividades y en KPIs.
+  assert.deepEqual(ops('filOrigen'), ['', 'mi-panel', 'manual', 'comex-recon', 'lead']);
   assert.deepEqual(ops('filSev'), ['', 'critica', 'alerta', 'info']);
 });
 
