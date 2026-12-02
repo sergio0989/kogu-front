@@ -723,6 +723,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                     ${d.estado === 'abierta' && !esLead ? '<button class="btn" id="crmTomar">Tomar (en proceso)</button>' : ''}
                     <button class="btn" id="crmCancelar">Cancelar</button>
                   </div>
+                  ${puedeElegirAgente ? `<div><div class="label-text">Agente responsable</div>
+                    <div style="display:flex;gap:8px;margin-top:4px"><select class="select" id="crmReasignarAgente"><option value="">— elige agente —</option></select><button class="btn" id="crmReasignarBtn" style="white-space:nowrap">Reasignar</button></div>
+                  </div>` : ''}
                   <div><div class="label-text">Nueva vigencia</div>
                     <div style="display:flex;gap:8px;margin-top:4px"><input class="input" id="crmFechaLim" type="date" value="${esc(diaInput(d.fecha_limite))}"/><button class="btn" id="crmGuardarVig" style="white-space:nowrap">Actualizar</button></div>
                   </div>
@@ -997,6 +1000,28 @@ document.addEventListener('DOMContentLoaded', async () => {
         return KoguUi.withLoading(e.target, () => patch({ fecha_limite: f }, 'Vigencia actualizada'), 'Guardando…').catch(err => KoguApi.toast(err.message, 'error'));
       };
       if (esLead) bindLead(d, refresh);
+      // Reasignar agente (admin o quien asigna): solo el responsable de la actividad.
+      const selAg = document.getElementById('crmReasignarAgente');
+      if (selAg) {
+        KoguApi.apiFetch(`${BASE}/agentes`).then((res) => {
+          const filas = (res && res.data && res.data.rows) || (res && res.data) || [];
+          if (!Array.isArray(filas)) return;
+          selAg.innerHTML = '<option value="">— elige agente —</option>' + filas
+            .filter((a) => a.agente_id !== d.agente_id)
+            .map((a) => `<option value="${esc(a.agente_id)}">${esc(a.agente_nombre || a.nombre || a.agente_id)}</option>`).join('');
+        }).catch(() => {});
+        document.getElementById('crmReasignarBtn').onclick = (e) => {
+          const agente_id = selAg.value;
+          if (!agente_id) { KoguApi.toast('Elige el agente responsable', 'error'); return; }
+          return KoguUi.withLoading(e.target, async () => {
+            try {
+              await KoguApi.apiFetch(`${BASE}/actividades/${encodeURIComponent(d.actividad_id)}/agente`, { method: 'POST', body: JSON.stringify({ agente_id }) });
+              KoguApi.toast('Agente reasignado', 'success');
+              await refresh();
+            } catch (err) { KoguApi.toast(err.message, 'error'); }
+          }, 'Guardando…');
+        };
+      }
       const btnCerrar = document.getElementById('crmCerrar');
       if (btnCerrar) btnCerrar.onclick = (e) => {
         const r = document.getElementById('crmResultado').value;

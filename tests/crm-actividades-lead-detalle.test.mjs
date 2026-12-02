@@ -102,6 +102,8 @@ async function arranca(id, { permisos = ['crm.actividades.read', 'crm.actividade
       if (new RegExp(`/actividades/${id}$`).test(url)) return { ok: true, data: act };
       if (/\/actividades\/resumen/.test(url)) return { ok: true, data: {} };
       if (/\/etiquetas$/.test(url)) return { ok: true, data: [] };
+      if (/\/agentes$/.test(url)) return { ok: true, data: [
+        { agente_id: 'ag-daurin', agente_nombre: 'Daurin Paredes' }, { agente_id: 'ag-marcela', agente_nombre: 'Marcela Garza' }] };
       if (/\/actividades(\?|$)/.test(url)) return { ok: true, data: { items: lista } };
       return { ok: true, data: { rows: [] } };
     },
@@ -214,6 +216,50 @@ await check('en la lista el lead no dice "general" ni "En riesgo"', async () => 
   assert.ok(!/general/i.test(t), 'dice "general"');
   assert.ok(!/En riesgo/.test(t), 'dice "En riesgo"');
   assert.match(t, /Lead de ventas/);
+});
+
+// §16.5 — dev.kogu.ink, 2-dic-2026 11:01: "¿cómo puedo asignar Agente
+// responsable?" El lead "Sergio juarez" se creó sin agente y el detalle no
+// ofrecía cambiarlo. Decisión: admin o quien asigna; solo cambia el
+// responsable de la actividad.
+console.log('\n── Reasignar agente (2-dic) ────────────────────────────────────');
+const P_ADMIN = ['crm.actividades.read', 'crm.actividades.update', 'crm.actividades.close', 'crm.actividades.admin'];
+
+await check('admin: reasigna el lead a Marcela Garza', async () => {
+  const { $, posts, espera, pon, clic } = await arranca('act-son', { permisos: P_ADMIN });
+  await espera(100);
+  const sel = $('crmReasignarAgente');
+  assert.ok(sel, 'no hay selector para reasignar agente');
+  assert.ok([...sel.options].some((o) => o.value === 'ag-marcela'), 'no lista a Marcela Garza');
+  pon('crmReasignarAgente', 'ag-marcela');
+  clic('crmReasignarBtn');
+  await espera();
+  assert.equal(posts.length, 1, 'no hubo POST');
+  assert.match(posts[0].url, /\/protected\/crm\/actividades\/act-son\/agente$/);
+  assert.deepEqual(posts[0].body, { agente_id: 'ag-marcela' });
+});
+
+await check('quien asigna (director de ventas) también puede', async () => {
+  const { $ } = await arranca('act-son', { permisos: ['crm.actividades.read', 'crm.actividades.update', 'crm.actividades.assign'] });
+  assert.ok($('crmReasignarAgente'), 'no aparece para crm.actividades.assign');
+});
+
+await check('sin elegir agente: avisa y no manda', async () => {
+  const { posts, avisos, espera, clic } = await arranca('act-son', { permisos: P_ADMIN });
+  clic('crmReasignarBtn');
+  await espera();
+  assert.equal(posts.length, 0);
+  assert.ok(avisos.some((a) => /^error: .*agente/i.test(a)), avisos.join(' / '));
+});
+
+await check('vendedor sin admin ni asignar: no se ofrece', async () => {
+  const { $ } = await arranca('act-son');
+  assert.ok(!$('crmReasignarAgente'), 'se ofrece reasignar a un vendedor');
+});
+
+await check('lead cerrado: no se ofrece', async () => {
+  const { $ } = await arranca('act-est-cerrado', { permisos: P_ADMIN });
+  assert.ok(!$('crmReasignarAgente'), 'se ofrece reasignar un lead cerrado');
 });
 
 console.log('\n── Etapas ──────────────────────────────────────────────────────');
