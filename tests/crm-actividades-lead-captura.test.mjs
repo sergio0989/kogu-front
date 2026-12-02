@@ -153,6 +153,22 @@ await check('Directa (por omisión) sigue creando por /actividades con origen ma
   assert.equal(posts[0].body.origen, 'manual');
 });
 
+// §16.5 — captura de Sergio en dev.kogu.ink, 30-nov 15:30: con "Lead de
+// ventas" elegido el encabezado seguía diciendo "Crear actividad · Solo
+// título, nota y vigencia son obligatorios".
+await check('el encabezado cambia a "Crear lead" y vuelve al regresar a Directa', async () => {
+  const { $, abreLead } = await arranca();
+  await abreLead();
+  const m = $('crmNuevaModal');
+  const h2 = m.querySelector('h2').textContent;
+  assert.match(h2, /Crear lead/, `dice "${h2}"`);
+  assert.ok(!/título, nota y vigencia/.test(m.textContent), 'sigue la explicación de la actividad directa');
+  assert.match(m.textContent, /Canal y prospecto son obligatorios/);
+  $('crmNuevaTipoDirecta').click();
+  assert.match(m.querySelector('h2').textContent, /Crear actividad/);
+  assert.match(m.textContent, /título, nota y vigencia son obligatorios/);
+});
+
 console.log('\n── Formulario del lead ─────────────────────────────────────────');
 
 await check('Lead: el canal sale del catálogo (Cosmos, Página web, Summit 2026)', async () => {

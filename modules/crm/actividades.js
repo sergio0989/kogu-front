@@ -327,7 +327,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               ${chipEstado(a.estado)}
               ${chipSev(a.severidad)}
               <span style="font-weight:700">${esc(a.cliente_nombre || a.cliente_ref || a.titulo)}</span>
-              ${a.cliente_ref ? `<span style="font-size:11px;color:var(--muted)">· ${esc(a.cliente_ref)}</span>` : '<span style="font-size:11px;color:var(--muted)">· general</span>'}
+              ${a.cliente_ref ? `<span style="font-size:11px;color:var(--muted)">· ${esc(a.cliente_ref)}</span>` : `<span style="font-size:11px;color:var(--muted)">· ${a.origen === 'lead' ? 'Lead de ventas' : 'general'}</span>`}
               ${vigBadge(a)}
             </div>
             ${(a.cliente_ref || a.resultado) ? `<div style="font-size:12px;color:var(--muted);margin-top:3px">${a.cliente_ref ? esc(a.titulo) : ''}${a.resultado ? `${a.cliente_ref ? ' · ' : ''}<b>${RES_TXT[a.resultado] || a.resultado}</b>` : ''}</div>` : ''}
@@ -339,10 +339,10 @@ document.addEventListener('DOMContentLoaded', async () => {
               ${(a.seguidores && a.seguidores.length) ? `<span>· 👥 ${a.seguidores.map(s => esc(s.nombre)).join(', ')}</span>` : ''}
             </div>` : ''}
           </div>
-          <div style="text-align:right;min-width:130px">
+          ${a.origen === 'lead' ? '' : `<div style="text-align:right;min-width:130px">
             <div style="font-size:11px;color:var(--muted);text-transform:uppercase">En riesgo</div>
             <div style="font-size:15px;font-weight:800;color:var(--danger,#dc2626)">${(a.monto_riesgo != null || a.kg_riesgo != null) ? fmtRiesgo(a.monto_riesgo, a.kg_riesgo) : '—'}</div>
-          </div>
+          </div>`}
         </div>
       </div>`;
     }).join('');
@@ -448,6 +448,35 @@ document.addEventListener('DOMContentLoaded', async () => {
     return `<div class="ot-stepper" id="crmLeadStepper" style="margin-top:14px">
       ${ETAPAS_LEAD.map(([, lbl], i) => step(i, lbl) + line(i)).join('')}${cierre}</div>`;
   };
+  // Prospecto o cliente (con su clave del ERP cuando ya la tiene).
+  const clienteLeadTxt = (d) => {
+    const l = d.lead || {};
+    if (l.estatus_comercial === 'prospecto' || !l.cve_cte) return 'Prospecto';
+    return `Cliente ${l.cve_cte}`;
+  };
+  // Días enteros entre dos AAAA-MM-DD (sin horas: no se mueve con la zona).
+  const diasEntre = (a, b) => {
+    const p = x => { const m = String(x || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : NaN; };
+    const n = Math.round((p(b) - p(a)) / 86400000);
+    return Number.isFinite(n) ? n : null;
+  };
+  const metricasLead = (d) => {
+    const l = d.lead || {};
+    const cerrado = d.estado === 'cerrada' || d.estado === 'cancelada';
+    let tercera;
+    if (l.contacto_medio) {
+      tercera = metric('Primer contacto', `${MEDIO_TXT[l.contacto_medio] || l.contacto_medio}${l.contactado_at ? ' · ' + fmtDay(l.contactado_at) : ''}`);
+    } else if (!cerrado) {
+      const n = diasEntre(l.fecha_recepcion, hoyMx());
+      tercera = metric('Días sin contacto', n == null ? '—' : String(Math.max(0, n)), n != null && n > 2 ? 'var(--danger,#dc2626)' : '');
+    } else {
+      tercera = metric('Primer contacto', '—');
+    }
+    return `${metric('Recepción', fmtDay(l.fecha_recepcion))}
+      ${tercera}
+      ${metric('Vence', fmtDay(d.fecha_limite), d.vencida ? 'var(--danger,#dc2626)' : '')}
+      ${d.estado === 'cerrada' ? metric('Cierre', fmtDay(d.fecha_cierre), 'var(--ok,#16a34a)') : metric('Cierre', '—')}`;
+  };
   const leadInfoHtml = (d) => {
     const l = d.lead || {};
     const vol = l.volumen_estimado != null && l.volumen_estimado !== ''
@@ -465,6 +494,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         ${field('Volumen estimado', vol)}
         ${field('Primer contacto', l.contacto_medio ? `${MEDIO_TXT[l.contacto_medio] || l.contacto_medio}${l.contactado_at ? ' · ' + fmtDay(l.contactado_at) : ''}` : null)}
         ${field('Folio CRM', folio)}
+        ${field('Contacto', [l.contacto_nombre, l.contacto_puesto].filter(Boolean).join(' · ') || null)}
+        ${field('Teléfono', l.contacto_telefono)}
+        ${field('Correo', l.contacto_email)}
       </div>
       ${field('Producto de interés', l.producto_interes, true)}
       ${l.mensaje_cliente ? field('Qué pidió el cliente', l.mensaje_cliente, true) : ''}
@@ -621,7 +653,8 @@ document.addEventListener('DOMContentLoaded', async () => {
                   ${chipSev(d.severidad)}
                   ${d.vencida ? chipColor('var(--danger,#dc2626)', 'Vencida', true) : ''}
                   <span class="chip">${esc(ORIGEN_TXT[d.origen] || d.origen || '—')}</span>
-                  ${d.cliente_ref ? `<span class="muted" style="font-size:12px">${esc(d.titulo)}</span>` : '<span class="muted" style="font-size:12px">General</span>'}
+                  ${esLead ? `<span class="muted" style="font-size:12px">${esc(clienteLeadTxt(d))}</span>`
+                    : (d.cliente_ref ? `<span class="muted" style="font-size:12px">${esc(d.titulo)}</span>` : '<span class="muted" style="font-size:12px">General</span>')}
                 </div>
               </div>
               <div style="flex:1 1 440px;min-width:300px;display:flex;flex-direction:column;align-items:flex-end;gap:6px">
@@ -633,13 +666,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
           <div class="crm-metrics">
             <div class="ot-metrics">
-              ${metric('En riesgo', (d.monto_riesgo != null || d.kg_riesgo != null) ? fmtRiesgo(d.monto_riesgo, d.kg_riesgo) : '—', (d.monto_riesgo != null || d.kg_riesgo != null) ? 'var(--danger,#dc2626)' : '')}
+              ${esLead ? metricasLead(d) : `${metric('En riesgo', (d.monto_riesgo != null || d.kg_riesgo != null) ? fmtRiesgo(d.monto_riesgo, d.kg_riesgo) : '—', (d.monto_riesgo != null || d.kg_riesgo != null) ? 'var(--danger,#dc2626)' : '')}
               ${d.periodo_analizado ? metric('Periodo analizado', fmtPeriodo(d.periodo_analizado)) : ''}
               ${metric('Apertura', fmtDay(d.created_at))}
               ${metric('Vence', fmtDay(d.fecha_limite), d.vencida ? 'var(--danger,#dc2626)' : '')}
               ${d.estado === 'cerrada'
                 ? metric('Cierre', fmtDay(d.fecha_cierre), 'var(--ok,#16a34a)')
-                : (d.tomada_at ? metric('Tomada', fmtDay(d.tomada_at)) : metric('Cierre', '—'))}
+                : (d.tomada_at ? metric('Tomada', fmtDay(d.tomada_at)) : metric('Cierre', '—'))}`}
             </div>
           </div>
 
@@ -648,13 +681,13 @@ document.addEventListener('DOMContentLoaded', async () => {
               ${esLead ? leadInfoHtml(d) : ''}
               <div class="crm-main-top" style="grid-template-columns:${snapshotHtml(d.snapshot) ? '1fr 1fr' : '1fr'}">
                 <div class="card">
-                  ${field('Nota / plan de acción', d.descripcion, true)}
+                  ${esLead ? '' : field('Nota / plan de acción', d.descripcion, true)}
                   <div class="kv kv-2" style="margin-top:2px">
-                    ${field('Cliente', d.cliente_ref ? `${d.cliente_nombre || d.cliente_ref} · ${d.cliente_ref}` : 'General')}
+                    ${field('Cliente', esLead ? `${d.cliente_nombre || '—'} · ${clienteLeadTxt(d)}` : (d.cliente_ref ? `${d.cliente_nombre || d.cliente_ref} · ${d.cliente_ref}` : 'General'))}
                     ${field('Creada por', d.created_by_nombre)}
                     ${field('Agente responsable', d.agente_nombre || null)}
                     ${field('Tomada por', d.tomada_por_nombre ? `${d.tomada_por_nombre}${d.tomada_at ? ' · ' + fmtDay(d.tomada_at) : ''}` : null)}
-                    ${field('Resultado', d.resultado ? (RES_TXT[d.resultado] || d.resultado) : null)}
+                    ${esLead ? '' : field('Resultado', d.resultado ? (RES_TXT[d.resultado] || d.resultado) : null)}
                   </div>
                 </div>
 
@@ -1051,12 +1084,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   function closeNueva() { document.getElementById('crmNuevaModal')?.remove(); }
   function openNuevaActividad() {
     let selCli = null;
+    const hintDirecta = `Seguimiento manual${puedeElegirAgente ? '' : ' de tu cartera'}. Solo título, nota y vigencia son obligatorios.`;
     const html = `
       <div id="crmNuevaModal" style="position:fixed;inset:0;z-index:10001;background:rgba(15,23,42,.55);display:flex;justify-content:center;align-items:flex-start;overflow:auto;padding:28px 16px">
         <div style="background:var(--panel,#fff);border-radius:16px;max-width:580px;width:100%;box-shadow:0 24px 70px rgba(0,0,0,.3);overflow:hidden">
           <div style="padding:20px 24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:flex-start;gap:16px">
-            <div><div class="eyebrow">CRM · Nueva actividad</div><h2 style="margin:4px 0 0;font-size:21px">Crear actividad</h2>
-              <div class="hint" style="color:var(--muted);font-size:12px;margin-top:2px">Seguimiento manual${puedeElegirAgente ? '' : ' de tu cartera'}. Solo título, nota y vigencia son obligatorios.</div></div>
+            <div><div class="eyebrow">CRM · Nueva actividad</div><h2 id="crmNuevaH2" style="margin:4px 0 0;font-size:21px">Crear actividad</h2>
+              <div id="crmNuevaHint" class="hint" style="color:var(--muted);font-size:12px;margin-top:2px">${hintDirecta}</div></div>
             <button class="btn" id="crmNuevaClose">✕</button>
           </div>
           <div style="padding:20px 24px;display:flex;flex-direction:column;gap:15px">
@@ -1190,6 +1224,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       $n('crmNuevaTipoDirecta').className = esLead ? 'btn' : 'btn primary';
       $n('crmNuevaTipoLead').className = esLead ? 'btn primary' : 'btn';
       $n('crmNuevaGuardar').textContent = esLead ? 'Crear lead' : 'Crear actividad';
+      $n('crmNuevaH2').textContent = esLead ? 'Crear lead' : 'Crear actividad';
+      $n('crmNuevaHint').textContent = esLead
+        ? 'Lead de ventas. Canal y prospecto son obligatorios; la etapa inicia en Recibido.'
+        : hintDirecta;
       if (esLead && !leadCargado) { leadCargado = true; cargaCatalogosLead(); }
     };
     const cargaCatalogosLead = () => {

@@ -49,11 +49,14 @@ const lead = (extra = {}) => ({
   etapa: 'recibido', contacto_medio: null, contactado_at: null,
   pendiente_crm_nota: null, pendiente_crm_at: null,
   folio_crm: null, folio_crm_fecha: null, folio_crm_nota: null,
-  cierre_tipo: null, motivo_sin_venta: null, venta_nota: null, ...extra,
+  cierre_tipo: null, motivo_sin_venta: null, venta_nota: null,
+  estatus_comercial: 'prospecto', cve_cte: null,
+  contacto_nombre: null, contacto_puesto: null, contacto_email: null, contacto_telefono: null, ...extra,
 });
 
 const CASOS = {
-  'act-son': [actividad('act-son', 'LA SONORENSE'), lead()],
+  'act-son': [actividad('act-son', 'LA SONORENSE'), lead({ contacto_id: 'ct-jaime', contacto_nombre: 'Jaime Luis Ayala Fragoso',
+    contacto_email: 'jaimeayala96@gmail.com', contacto_telefono: '3314242815' })],
   'act-son-c': [actividad('act-son-c', 'LA SONORENSE', { estado: 'en_proceso' }), lead({ etapa: 'contactado', contacto_medio: 'correo' })],
   'act-cafe': [actividad('act-cafe', 'Café Society', { estado: 'en_proceso' }), lead({ etapa: 'contactado', contacto_medio: 'correo' })],
   'act-est': [actividad('act-est', 'Estanques Praderas Y Flores', { estado: 'en_proceso' }),
@@ -65,7 +68,7 @@ const CASOS = {
       cierre_tipo: 'con_venta_proyecto', venta_nota: 'Venta 300 kg de levadura' })],
 };
 
-async function arranca(id, { permisos = ['crm.actividades.read', 'crm.actividades.update', 'crm.actividades.close'], respuestaPost = null } = {}) {
+async function arranca(id, { permisos = ['crm.actividades.read', 'crm.actividades.update', 'crm.actividades.close'], respuestaPost = null, lista = [] } = {}) {
   const [act, ld] = CASOS[id];
   const dom = new JSDOM('<!DOCTYPE html><html><body><div id="app"></div></body></html>', {
     url: `https://kogu.test/modules/crm/actividades.html?act=${id}`,
@@ -99,6 +102,7 @@ async function arranca(id, { permisos = ['crm.actividades.read', 'crm.actividade
       if (new RegExp(`/actividades/${id}$`).test(url)) return { ok: true, data: act };
       if (/\/actividades\/resumen/.test(url)) return { ok: true, data: {} };
       if (/\/etiquetas$/.test(url)) return { ok: true, data: [] };
+      if (/\/actividades(\?|$)/.test(url)) return { ok: true, data: { items: lista } };
       return { ok: true, data: { rows: [] } };
     },
     authFetchRaw: async () => ({ ok: true, blob: async () => ({}), headers: { get: () => '' } }),
@@ -158,6 +162,58 @@ await check('un lead no ofrece el cierre genérico de actividad', async () => {
   const { $ } = await arranca('act-son');
   assert.ok(!$('crmResultado'), 'aparece "Resultado al cerrar" genérico');
   assert.ok(!$('crmCerrar'), 'aparece "Cerrar actividad" genérico');
+});
+
+// §16.5 — capturas de Sergio en dev.kogu.ink, 2-dic-2026 10:05: el lead
+// "Sergio juarez" (prospecto, Página web, Sabores, "Prueba 1") salía como
+// "General" en la lista, en el chip y en Cliente; mostraba "En riesgo —",
+// "Nota / plan de acción —" y "Resultado —"; y no se veía el contacto.
+console.log('\n── Ajustes de la prueba en dev (2-dic) ─────────────────────────');
+
+await check('el prospecto no sale como "General" en el detalle', async () => {
+  const { $ } = await arranca('act-son');
+  const m = $('crmActModal');
+  assert.ok(!/\bGeneral\b/.test(m.textContent), 'dice "General"');
+  assert.match(m.textContent, /Prospecto/);
+});
+
+await check('las métricas del lead: Recepción y Días sin contacto, no "En riesgo"', async () => {
+  const { $ } = await arranca('act-son');
+  const t = $('crmActModal').querySelector('.crm-metrics').textContent;
+  assert.ok(!/En riesgo/.test(t), 'sigue "En riesgo"');
+  assert.match(t, /Recepción/);
+  assert.match(t, /Días sin contacto/);
+});
+
+await check('ya contactado: no cuenta días sin contacto', async () => {
+  const { $ } = await arranca('act-son-c');
+  const t = $('crmActModal').querySelector('.crm-metrics').textContent;
+  assert.ok(!/Días sin contacto/.test(t), 'cuenta días sin contacto de un lead ya contactado');
+  assert.match(t, /Primer contacto/);
+});
+
+await check('sin "Nota / plan de acción" ni "Resultado" genéricos', async () => {
+  const { $ } = await arranca('act-son');
+  const t = $('crmActModal').textContent;
+  assert.ok(!/Nota \/ plan de acción/.test(t), 'sigue "Nota / plan de acción"');
+  assert.ok(!/Resultado/.test(t), 'sigue "Resultado"');
+});
+
+await check('LA SONORENSE: se ve el contacto (nombre, teléfono y correo)', async () => {
+  const { $ } = await arranca('act-son');
+  const t = $('crmLeadInfo').textContent;
+  for (const x of ['Jaime Luis Ayala Fragoso', '3314242815', 'jaimeayala96@gmail.com']) assert.ok(t.includes(x), `falta ${x}`);
+});
+
+await check('en la lista el lead no dice "general" ni "En riesgo"', async () => {
+  const fila = { actividad_id: 'act-son', origen: 'lead', cliente_ref: null, cliente_nombre: 'Sergio juarez',
+    titulo: 'Lead · Sergio juarez', estado: 'abierta', fecha_limite: '2026-12-15', created_by_nombre: 'Sergio Abraham Juárez Nolasco' };
+  const { $ } = await arranca('act-son', { lista: [fila] });
+  const t = $('lista').textContent;
+  assert.match(t, /Sergio juarez/);
+  assert.ok(!/general/i.test(t), 'dice "general"');
+  assert.ok(!/En riesgo/.test(t), 'dice "En riesgo"');
+  assert.match(t, /Lead de ventas/);
 });
 
 console.log('\n── Etapas ──────────────────────────────────────────────────────');
