@@ -723,8 +723,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                     ${d.estado === 'abierta' && !esLead ? '<button class="btn" id="crmTomar">Tomar (en proceso)</button>' : ''}
                     <button class="btn" id="crmCancelar">Cancelar</button>
                   </div>
-                  ${puedeElegirAgente ? `<div><div class="label-text">Agente responsable</div>
-                    <div style="display:flex;gap:8px;margin-top:4px"><select class="select" id="crmReasignarAgente"><option value="">— elige agente —</option></select><button class="btn" id="crmReasignarBtn" style="white-space:nowrap">Reasignar</button></div>
+                  ${puedeElegirAgente ? `<div id="crmAgenteBlk"><div class="label-text">Agente responsable</div>
+                    <div style="font-size:13px;font-weight:700;margin-top:4px;${d.agente_id ? '' : 'color:var(--muted)'}">${d.agente_id ? esc(d.agente_nombre || 'Agente asignado') : 'Sin agente'}</div>
+                    <div style="display:flex;gap:8px;margin-top:6px"><select class="select" id="crmReasignarAgente"><option value="">${d.agente_id ? '— cambiar a —' : '— elige agente —'}</option></select><button class="btn" id="crmReasignarBtn" style="white-space:nowrap">${d.agente_id ? 'Cambiar' : 'Asignar'}</button></div>
                   </div>` : ''}
                   <div><div class="label-text">Nueva vigencia</div>
                     <div style="display:flex;gap:8px;margin-top:4px"><input class="input" id="crmFechaLim" type="date" value="${esc(diaInput(d.fecha_limite))}"/><button class="btn" id="crmGuardarVig" style="white-space:nowrap">Actualizar</button></div>
@@ -1006,7 +1007,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         KoguApi.apiFetch(`${BASE}/agentes`).then((res) => {
           const filas = (res && res.data && res.data.rows) || (res && res.data) || [];
           if (!Array.isArray(filas)) return;
-          selAg.innerHTML = '<option value="">— elige agente —</option>' + filas
+          selAg.innerHTML = `<option value="">${d.agente_id ? '— cambiar a —' : '— elige agente —'}</option>` + filas
             .filter((a) => a.agente_id !== d.agente_id)
             .map((a) => `<option value="${esc(a.agente_id)}">${esc(a.agente_nombre || a.nombre || a.agente_id)}</option>`).join('');
         }).catch(() => {});

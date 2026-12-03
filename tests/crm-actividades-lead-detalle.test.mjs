@@ -57,6 +57,7 @@ const lead = (extra = {}) => ({
 const CASOS = {
   'act-son': [actividad('act-son', 'LA SONORENSE'), lead({ contacto_id: 'ct-jaime', contacto_nombre: 'Jaime Luis Ayala Fragoso',
     contacto_email: 'jaimeayala96@gmail.com', contacto_telefono: '3314242815' })],
+  'act-sin-agente': [actividad('act-sin-agente', 'Sergio juarez', { agente_id: null, agente_nombre: null }), lead()],
   'act-son-c': [actividad('act-son-c', 'LA SONORENSE', { estado: 'en_proceso' }), lead({ etapa: 'contactado', contacto_medio: 'correo' })],
   'act-cafe': [actividad('act-cafe', 'Café Society', { estado: 'en_proceso' }), lead({ etapa: 'contactado', contacto_medio: 'correo' })],
   'act-est': [actividad('act-est', 'Estanques Praderas Y Flores', { estado: 'en_proceso' }),
@@ -250,6 +251,26 @@ await check('sin elegir agente: avisa y no manda', async () => {
   await espera();
   assert.equal(posts.length, 0);
   assert.ok(avisos.some((a) => /^error: .*agente/i.test(a)), avisos.join(' / '));
+});
+
+// §16.5 — dev.kogu.ink, 3-dic-2026 09:33: el lead ya era de Daurin, pero
+// Acciones mostraba "— elige agente —" y "Reasignar", y se leía como si no
+// estuviera asignado. Debe decir quién es el agente actual.
+await check('con agente: Acciones dice quién es el actual y el botón es "Cambiar"', async () => {
+  const { $ } = await arranca('act-son', { permisos: P_ADMIN });
+  const blk = $('crmAgenteBlk');
+  assert.ok(blk, 'no hay bloque de agente responsable');
+  assert.match(blk.textContent, /Daurin Paredes/, 'no dice quién es el agente actual');
+  assert.ok(!/elige agente/i.test(blk.textContent), 'sigue "elige agente" como si no tuviera');
+  assert.match($('crmReasignarBtn').textContent, /^\s*Cambiar\s*$/);
+});
+
+await check('sin agente: dice "Sin agente" y el botón es "Asignar"', async () => {
+  const { $ } = await arranca('act-sin-agente', { permisos: P_ADMIN });
+  const blk = $('crmAgenteBlk');
+  assert.ok(blk, 'no hay bloque de agente responsable');
+  assert.match(blk.textContent, /Sin agente/);
+  assert.match($('crmReasignarBtn').textContent, /^\s*Asignar\s*$/);
 });
 
 await check('vendedor sin admin ni asignar: no se ofrece', async () => {
