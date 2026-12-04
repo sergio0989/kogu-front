@@ -23,9 +23,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     <div class="grid-2" style="gap:12px;margin-top:14px">
       <input class="input" id="q" placeholder="Buscar por nombre o clave de cliente" />
-      <select class="select" id="sinAgenteFil">
+      <select class="select" id="agenteFil" title="Ver solo la cartera de un agente para reasignarla">
         <option value="">Todos los clientes</option>
-        <option value="true">Solo sin agente</option>
       </select>
     </div>
 
@@ -62,38 +61,86 @@ document.addEventListener('DOMContentLoaded', async () => {
     </div>`;
 
   let clientes = [];
-  let agentes = [];
+  let agentes = [];      // solo activos: los únicos a los que se puede asignar
+  let agentesTodos = []; // activos + baja/suspendido: para filtrar y para mostrar el agente actual
+  const SIN = '__SIN__';
+  const WARN = 'var(--warn,#d97706)';
 
+  const esActivo = a => a.activo === true || a.activo === 'true';
+  const etiqueta = a => `${a.cve_agente} · ${a.nombre}${esActivo(a) ? '' : ` · ${a.status || 'inactivo'}`}`;
+  const agentePorId = id => agentesTodos.find(a => a.agente_id === id) || null;
+
+  // Opciones del select de cada renglón. Si el agente actual está dado de baja
+  // se muestra (deshabilitado) en vez de caer en un "— Sin agente —" falso.
   function agenteOptions(selected) {
-    return '<option value="">— Sin agente —</option>' + agentes
-      .map(a => `<option value="${a.agente_id}" ${a.agente_id === selected ? 'selected' : ''}>${KoguUi.escapeHtml(`${a.cve_agente} · ${a.nombre}`)}</option>`)
+    let extra = '';
+    if (selected && !agentes.some(a => a.agente_id === selected)) {
+      const a = agentePorId(selected);
+      extra = `<option value="${KoguUi.escapeHtml(selected)}" selected disabled>${KoguUi.escapeHtml(a ? etiqueta(a) : 'Agente no encontrado')}</option>`;
+    }
+    return extra + '<option value="">— Sin agente —</option>' + agentes
+      .map(a => `<option value="${a.agente_id}" ${a.agente_id === selected ? 'selected' : ''}>${KoguUi.escapeHtml(etiqueta(a))}</option>`)
       .join('');
   }
 
+  function filtroOptions(actual) {
+    const opt = a => `<option value="${a.agente_id}" ${a.agente_id === actual ? 'selected' : ''}>${KoguUi.escapeHtml(etiqueta(a))}</option>`;
+    const inactivos = agentesTodos.filter(a => !esActivo(a));
+    return `<option value="">Todos los clientes</option>`
+      + `<option value="${SIN}" ${actual === SIN ? 'selected' : ''}>Solo sin agente</option>`
+      + (agentes.length ? `<optgroup label="Agentes activos">${agentes.map(opt).join('')}</optgroup>` : '')
+      + (inactivos.length ? `<optgroup label="Dados de baja / suspendidos">${inactivos.map(opt).join('')}</optgroup>` : '');
+  }
+
   async function loadAgentes() {
-    const res = await KoguApi.apiFetch(`${BASE}/agentes?activo=true`);
-    agentes = KoguApi.unwrapRows(res);
+    const actual = sel('agenteFil');
+    const res = await KoguApi.apiFetch(`${BASE}/agentes`);
+    agentesTodos = KoguApi.unwrapRows(res);
+    agentes = agentesTodos.filter(esActivo);
     document.getElementById('bulkAgente').innerHTML =
-      '<option value="">— Elegir agente —</option>' + agentes.map(a => `<option value="${a.agente_id}">${KoguUi.escapeHtml(`${a.cve_agente} · ${a.nombre}`)}</option>`).join('');
+      '<option value="">— Elegir agente —</option>' + agentes.map(a => `<option value="${a.agente_id}">${KoguUi.escapeHtml(etiqueta(a))}</option>`).join('');
+    const sigue = actual === SIN || agentesTodos.some(a => a.agente_id === actual);
+    document.getElementById('agenteFil').innerHTML = filtroOptions(sigue ? actual : '');
   }
 
   async function loadClientes() {
     const qs = new URLSearchParams();
     if (val('q')) qs.set('q', val('q'));
-    if (sel('sinAgenteFil')) qs.set('sin_agente', sel('sinAgenteFil'));
-    const res = await KoguApi.apiFetch(`${BASE}/asignacion/clientes?${qs.toString()}`);
-    const data = res?.data || res;
+    const f = sel('agenteFil');
+    if (f === SIN) qs.set('sin_agente', 'true');
+    else if (f) qs.set('agente_id', f);
+    let data;
+    try {
+      const res = await KoguApi.apiFetch(`${BASE}/asignacion/clientes?${qs.toString()}`);
+      data = res?.data || res;
+    } catch (err) { KoguApi.toast(err.message, 'error'); return; }
     clientes = (data.rows || []);
     const r = data.resumen || {};
     const total = Number(r.total ?? 0), con = Number(r.con_agente ?? 0), sin = Number(r.sin_agente ?? 0);
+    const ra = data.resumen_agente;
+    const ag = ra && f && f !== SIN ? agentePorId(f) : null;
+    const cardAgente = ra ? miniCard(
+      `Clientes de ${ag ? ag.nombre : 'agente'}`,
+      `${nf0.format(Number(ra.clientes || 0))} · ${money(ra.venta_imp)}`,
+      `${nf0.format(Number(ra.venta_qty || 0))} kg en el año${ag && !esActivo(ag) ? ` · agente ${ag.status || 'inactivo'}` : ''}`,
+      ag && !esActivo(ag) ? WARN : ''
+    ) : '';
     document.getElementById('resumen').innerHTML = `
-      <div class="grid-4" style="gap:10px">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">
         ${miniCard('Clientes', String(total), 'en el catálogo')}
         ${miniCard('Con agente', String(con), `${total ? Math.round(100 * con / total) : 0}% asignado`, 'var(--ok,#16a34a)')}
         ${miniCard('Sin agente', String(sin), 'por asignar', sin ? 'var(--danger,#dc2626)' : '')}
         ${miniCard('Mostrando', String(clientes.length), 'tope 500 por venta')}
+        ${cardAgente}
       </div>`;
     renderRows();
+  }
+
+  // Rojo = sin agente · ámbar = su agente está dado de baja/suspendido (hay que reasignar).
+  function rowEstilo(agenteId) {
+    if (!agenteId) return 'style="border-color:var(--danger,#dc2626)"';
+    if (agentes.some(a => a.agente_id === agenteId)) return '';
+    return `style="border-color:${WARN}" title="El agente asignado está dado de baja o suspendido: reasigna este cliente"`;
   }
 
   function renderRows() {
@@ -104,7 +151,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         <td>${KoguUi.escapeHtml(c.nombre || '')}</td>
         <td style="text-align:right;font-size:12px">${money(c.venta_imp)}<br><span style="color:var(--muted)">${nf0.format(Number(c.venta_qty || 0))} kg</span></td>
         <td>
-          <select class="select rowAgente" data-id="${c.cliente_id}" style="${c.agente_venta_1_id ? '' : 'border-color:var(--danger,#dc2626)'}">
+          <select class="select rowAgente" data-id="${c.cliente_id}" ${rowEstilo(c.agente_venta_1_id)}>
             ${agenteOptions(c.agente_venta_1_id)}
           </select>
         </td>
@@ -152,9 +199,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
   let qTimer = null;
   document.getElementById('q').oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(loadClientes, 350); };
-  document.getElementById('sinAgenteFil').onchange = loadClientes;
+  document.getElementById('agenteFil').onchange = loadClientes;
 
-  KoguShell.subscribeEmpresaActivaChange(async () => { await loadAgentes(); await loadClientes(); });
+  // Al cambiar de empresa el filtro de agente no aplica: se limpia.
+  KoguShell.subscribeEmpresaActivaChange(async () => {
+    document.getElementById('agenteFil').value = '';
+    await loadAgentes(); await loadClientes();
+  });
 
   await loadAgentes();
   await loadClientes();
