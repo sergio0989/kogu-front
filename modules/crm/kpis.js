@@ -78,7 +78,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       ${hint ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">${hint}</div>` : ''}
     </div>`;
 
-  const ORIGEN_TXT = { 'mi-panel': 'Radar · Mi panel', manual: 'Manual', 'comex-recon': 'Comex' };
+  const ORIGEN_TXT = { 'mi-panel': 'Radar · Mi panel', manual: 'Manual', 'comex-recon': 'Comex', lead: 'Lead de ventas' };
 
   // Vocabulario de cierre consolidado el 20-oct: describe qué pasó con el
   // cliente, que es la pregunta de la revisión comercial.
@@ -87,6 +87,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     baja_temporal: 'Baja temporal', baja_total: 'Baja total',
     nuevo_cliente: 'Nuevo cliente', spot: 'Spot', seguimiento: 'Seguimiento',
     no_aplica: 'No aplica', completada: 'Completada',
+    // Cierre de un lead (L1): aparece en la vista general cuando hay leads.
+    con_venta: 'Con venta', sin_venta: 'Sin venta',
   };
   const RES_ORDEN = ['aumento', 'estable', 'disminucion', 'baja_temporal',
     'baja_total', 'nuevo_cliente', 'spot', 'seguimiento', 'no_aplica', 'completada'];
@@ -117,10 +119,16 @@ document.addEventListener('DOMContentLoaded', async () => {
           <option value="">Todos los agentes</option>
         </select>
       </div>
-      <div><div class="label-text">Mes analizado</div>
+      <div data-solo-radar><div class="label-text">Mes analizado</div>
         <input class="input" id="kpiPeriodo" type="month" style="width:100%"/>
       </div>
-      <div><div class="label-text">Severidad</div>
+      <div data-solo-lead style="display:none"><div class="label-text">Canal</div>
+        <select class="select" id="kpiCanal" style="width:100%"><option value="">Todos los canales</option></select>
+      </div>
+      <div data-solo-lead style="display:none"><div class="label-text">Línea</div>
+        <select class="select" id="kpiLinea" style="width:100%"><option value="">Todas las líneas</option></select>
+      </div>
+      <div data-solo-radar><div class="label-text">Severidad</div>
         <select class="select" id="kpiSev" style="width:100%">
           <option value="">Toda severidad</option>
           <option value="critica">Crítica</option>
@@ -147,6 +155,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (f.periodo) out.push({ clave: 'periodo', etq: 'Mes analizado', val: fmtMes(f.periodo) });
     if (f.origen) out.push({ clave: 'origen', etq: 'Origen', val: ORIGEN_TXT[f.origen] || f.origen });
     if (f.severidad) out.push({ clave: 'severidad', etq: 'Severidad', val: esc(f.severidad) });
+    if (f.canal_id) out.push({ clave: 'canal', etq: 'Canal', val: LEAD_CAT.canales[f.canal_id] || f.canal_id });
+    if (f.linea) out.push({ clave: 'linea', etq: 'Línea', val: LEAD_CAT.lineas[f.linea] || f.linea });
     return out;
   }
 
@@ -157,7 +167,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     return m ? `${MESES_CORTOS[Number(m[2]) - 1]} ${m[1]}` : String(v || '');
   };
 
-  const CAMPO_DE = { agente: 'kpiAgente', periodo: 'kpiPeriodo', origen: 'kpiOrigen', severidad: 'kpiSev' };
+  const CAMPO_DE = { agente: 'kpiAgente', periodo: 'kpiPeriodo', origen: 'kpiOrigen', severidad: 'kpiSev', canal: 'kpiCanal', linea: 'kpiLinea' };
 
   function pintarChips(d) {
     const act = recorteActivo(d);
@@ -541,8 +551,139 @@ document.addEventListener('DOMContentLoaded', async () => {
     ligarDetalle();
   }
 
+  // ── L3 · KPIs de leads (7-dic-2026) ──────────────────────────────────
+  // Misma pantalla: con Origen = Lead de ventas se pide /leads/kpis y se pinta
+  // esta vista; lo del Radar (desenlace, volumen, severidad, mes analizado)
+  // no existe en un lead y se esconde. Fecha que cuenta: la de recepción.
+  // Sin meta de días. Conversión = con venta ÷ cerrados; spot aparte.
+  const LEAD_CAT = { canales: {}, lineas: {}, cargado: false };
+  const MOTIVO_SV_TXT = { sin_respuesta: 'Sin respuesta', no_le_interesa: 'No le interesa', no_es_mercado: 'No es nuestro mercado',
+    muestra_no_cumplio: 'La muestra no cumplió', tiempo_respuesta: 'Tiempo de respuesta', precio: 'Precio', otro: 'Otro' };
+  const ETAPA_TXT = { recibido: 'Recibido', contactado: 'Contactado', pendiente_crm: 'Pendiente de CRM', registrado_crm: 'Registrado en CRM', con_venta: 'Con venta' };
+  const esLead = () => $('kpiOrigen').value === 'lead';
+
+  async function cargarCatalogosLead() {
+    if (LEAD_CAT.cargado) return;
+    LEAD_CAT.cargado = true;
+    try {
+      const [rc, rl] = await Promise.all([KoguApi.apiFetch(`${BASE}/leads/canales`), KoguApi.apiFetch(`${BASE}/leads/lineas`)]);
+      const cs = (rc && rc.data) || []; const ls = (rl && rl.data) || [];
+      cs.forEach((x) => { LEAD_CAT.canales[x.canal_id] = x.nombre; });
+      ls.forEach((x) => { LEAD_CAT.lineas[x.clave] = x.nombre; });
+      $('kpiCanal').innerHTML = '<option value="">Todos los canales</option>' + cs.map((x) => `<option value="${esc(x.canal_id)}">${esc(x.nombre)}</option>`).join('');
+      $('kpiLinea').innerHTML = '<option value="">Todas las líneas</option>' + ls.map((x) => `<option value="${esc(x.clave)}">${esc(x.nombre)}</option>`).join('');
+    } catch (_) { LEAD_CAT.cargado = false; }
+  }
+
+  function mostrarFiltros() {
+    const lead = esLead();
+    document.querySelectorAll('#kpiFiltros [data-solo-lead]').forEach((x) => { x.style.display = lead ? '' : 'none'; });
+    document.querySelectorAll('#kpiFiltros [data-solo-radar]').forEach((x) => { x.style.display = lead ? 'none' : ''; });
+  }
+
+  // Barra horizontal: etiqueta, barra proporcional y número.
+  const barra = (lbl, n, max, color = '#0e7490', extra = '') => `
+    <div style="display:flex;align-items:center;gap:10px;margin:6px 0">
+      <span style="width:170px;flex-shrink:0;font-size:13px">${esc(lbl)}</span>
+      <div style="flex:1;height:16px;background:var(--bg,#f1f5f9);border-radius:4px"><div style="width:${max ? Math.max(2, Math.round((n / max) * 100)) : 0}%;height:16px;background:${color};border-radius:4px"></div></div>
+      <span style="width:48px;text-align:right;font-weight:700">${esc(String(n))}</span>${extra}
+    </div>`;
+  const seccion = (titulo, cuerpo) => `<div class="card" style="margin-top:14px"><div class="eyebrow">${esc(titulo)}</div>${cuerpo}</div>`;
+
+  function pintarLeads(d) {
+    const r = d.recibidos || { total: 0, por_canal: [] };
+    const p = d.periodo || {};
+    if (!r.total) {
+      $('kpiCuerpo').innerHTML = seccion(`Del ${p.desde || ''} al ${p.hasta || ''} · Lead de ventas`,
+        '<div class="empty">Sin leads recibidos en este periodo. Ajusta las fechas o los filtros.</div>');
+      return;
+    }
+    const dpc = d.dias_primer_contacto || {};
+    const cv = d.con_venta || { total: 0, proyecto: 0, spot: 0 };
+    const canales = r.por_canal.map((c) => `${esc(c.canal_nombre)} ${c.total}`).join(' · ');
+    const tarjetas = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin-top:10px">
+      ${card('Recibidos', String(r.total), `${canales}${r.estimadas ? ` · ${r.estimadas} con fecha estimada` : ''}`, '#0e7490')}
+      ${card('Contactados', String(d.contactados.total), `${d.contactados.pct} % de los recibidos`, EST.neutro)}
+      ${card('Días a primer contacto', dpc.mediana == null ? '—' : String(dpc.mediana), dpc.n ? `mediana · ${dpc.n} lead${dpc.n === 1 ? '' : 's'} contactado${dpc.n === 1 ? '' : 's'} en KOGU` : 'sin contactos registrados en KOGU', EST.neutro)}
+      ${card('Registrados en CRM', String(d.registrados.total), `${d.registrados.pct_de_contactados} % de los contactados`, EST.neutro)}
+      ${card('Con venta', String(cv.total), `proyecto ${cv.proyecto} · spot ${cv.spot}`, EST.ok)}
+      ${card('Conversión', `${d.conversion.pct} %`, `con venta de ${d.conversion.cerrados} cerrados · ${d.abiertos} abiertos${d.cancelados ? ` · ${d.cancelados} cancelados` : ''}`, EST.neutro)}
+    </div>`;
+    const emb = d.embudo || [];
+    const maxE = emb.length ? emb[0].total : 0;
+    const embudo = emb.map((e) => barra(ETAPA_TXT[e.etapa] || e.etapa, e.total, maxE)).join('');
+    const sv = d.sin_venta || { total: 0, por_motivo: [] };
+    const motivos = sv.por_motivo.length
+      ? sv.por_motivo.map((m) => barra(MOTIVO_SV_TXT[m.motivo] || m.motivo, m.total, sv.por_motivo[0].total, EST.mal)).join('')
+      : '<div class="hint" style="color:var(--muted);font-size:12px">Ninguno cerrado sin venta.</div>';
+    const maxC = r.por_canal.length ? r.por_canal[0].total : 0;
+    const porCanal = r.por_canal.map((c) => barra(c.canal_nombre, c.total, maxC)).join('');
+    const pm = d.por_mes || [];
+    const maxM = Math.max(0, ...pm.map((m) => m.total));
+    const porMes = pm.map((m) => barra(fmtMes(m.mes), m.total, maxM, '#475569')).join('');
+    const pl = d.por_linea || [];
+    const maxL = Math.max(0, ...pl.map((l) => l.total));
+    const porLinea = pl.map((l) => barra(l.linea_clave ? (LEAD_CAT.lineas[l.linea_clave] || l.linea_clave) : 'Sin línea', l.total, maxL, '#c2410c',
+      l.con_venta ? `<span style="font-size:11px;color:var(--muted);width:80px">${l.con_venta} con venta</span>` : '<span style="width:80px"></span>')).join('');
+    const ag = d.por_agente || [];
+    const porAgente = `<div class="table-wrap" style="margin-top:6px"><table class="table"><thead><tr>
+        <th>Agente</th><th style="text-align:right">Recibidos</th><th style="text-align:right">Contactados</th><th style="text-align:right">Registrados</th><th style="text-align:right">Con venta</th>
+      </tr></thead><tbody>${ag.map((a) => `<tr><td>${esc(a.nombre)}</td><td style="text-align:right">${a.recibidos}</td><td style="text-align:right">${a.contactados}</td><td style="text-align:right">${a.registrados}</td><td style="text-align:right">${a.con_venta}</td></tr>`).join('')}</tbody></table></div>`;
+    const at = d.atencion || [];
+    const atencion = at.length ? `<div class="table-wrap" style="margin-top:6px"><table class="table"><thead><tr>
+        <th>Prospecto</th><th>Canal</th><th>Agente</th><th>Recibido</th><th style="text-align:right">Días</th>
+      </tr></thead><tbody>${at.map((a) => `<tr>
+        <td><a href="/modules/crm/actividades.html?act=${encodeURIComponent(a.actividad_id)}" data-act="${esc(a.actividad_id)}" data-act-id="${esc(a.actividad_id)}" style="color:inherit;text-decoration:none;border-bottom:1px solid var(--line)"><b>${esc(a.cliente_nombre)}</b></a></td>
+        <td>${esc(a.canal_nombre || '—')}</td><td>${esc(a.agente_nombre || '—')}</td><td>${esc(KoguUi.fmtDateOnly(a.fecha_recepcion))}</td>
+        <td style="text-align:right;font-weight:700">${a.dias}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="hint" style="color:var(--muted);font-size:12px;margin-top:6px">Todos los leads abiertos ya tienen primer contacto.</div>';
+
+    $('kpiCuerpo').innerHTML = `
+      <div class="card" style="margin-top:14px">
+        <div class="eyebrow">Del ${esc(p.desde || '')} al ${esc(p.hasta || '')} · Lead de ventas · por fecha de recepción</div>
+        ${tarjetas}
+      </div>
+      ${seccion('Embudo', embudo)}
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px">
+        ${seccion('Por canal', porCanal)}
+        ${seccion('Por mes de recepción', porMes)}
+        ${seccion('Por línea', porLinea)}
+        ${seccion(`Sin venta por motivo · ${sv.total}`, motivos)}
+      </div>
+      ${seccion('Por agente', porAgente)}
+      ${seccion('Piden atención · abiertos sin primer contacto', atencion)}`;
+    $('kpiCuerpo').querySelectorAll('a[data-act-id]').forEach((a) => {
+      a.addEventListener('click', (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+        e.preventDefault();
+        abrirDetalleActividad(a.dataset.actId);
+      });
+    });
+  }
+
+  async function consultarLeads() {
+    await cargarCatalogosLead();
+    const q = new URLSearchParams();
+    q.set('desde', $('kpiDesde').value || haceDias(90));
+    q.set('hasta', $('kpiHasta').value || hoyISO());
+    if ($('kpiAgente').value) q.set('agente_id', $('kpiAgente').value);
+    if ($('kpiCanal').value) q.set('canal_id', $('kpiCanal').value);
+    if ($('kpiLinea').value) q.set('linea', $('kpiLinea').value);
+    try {
+      const res = await KoguApi.apiFetch(`${BASE}/leads/kpis?${q}`);
+      const d = res?.data || res;
+      pintarLeads(d);
+      pintarChips({ filtro: { origen: 'lead', agente_id: $('kpiAgente').value || null, canal_id: $('kpiCanal').value || null, linea: $('kpiLinea').value || null } });
+    } catch (err) {
+      $('kpiCuerpo').innerHTML =
+        `<div class="card" style="margin-top:14px"><div class="empty">${esc(err.message || 'No se pudieron calcular los indicadores de leads.')}</div></div>`;
+    }
+  }
+
   async function consultar() {
+    mostrarFiltros();
     $('kpiCuerpo').innerHTML = '<div class="card" style="margin-top:14px"><div class="empty">Calculando…</div></div>';
+    if (esLead()) { await consultarLeads(); return; }
     const q = new URLSearchParams();
     q.set('desde', $('kpiDesde').value || haceDias(90));
     q.set('hasta', $('kpiHasta').value || hoyISO());
@@ -561,7 +702,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
-  ['kpiDesde', 'kpiHasta', 'kpiOrigen', 'kpiSev', 'kpiAgente', 'kpiPeriodo']
+  ['kpiDesde', 'kpiHasta', 'kpiOrigen', 'kpiSev', 'kpiAgente', 'kpiPeriodo', 'kpiCanal', 'kpiLinea']
     .forEach((id) => { $(id).addEventListener('change', consultar); });
 
   // Catálogo de agentes: lo sirve el propio módulo CRM con el permiso que
