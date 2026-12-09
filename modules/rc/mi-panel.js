@@ -764,6 +764,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (err) { KoguApi.toast(err.message, 'error'); }
   }
   function closeFicha() { document.getElementById('rcFichaModal')?.remove(); }
+  // Versión cliente de la ficha (PDF o Excel): tono neutro y sólo kg, para
+  // leerla frente al cliente. Pide las MISMAS ventanas que la ficha abierta;
+  // si no, el archivo mediría otra cosa que lo que se está viendo.
+  async function exportarFicha(d, formato) {
+    const p = d.periodos || {};
+    const q = new URLSearchParams({ formato });
+    for (const k of ['p1d', 'p1h', 'p2d', 'p2h']) if (p[k]) q.set(k, p[k]);
+    try {
+      const res = await KoguApi.authFetchRaw(`${BASE}/clientes/${encodeURIComponent(d.cliente_ref)}/comparativo/export?${q}`);
+      if (!res.ok) { KoguApi.toast('No se pudo generar el archivo de la ficha.', 'error'); return; }
+      const blob = await res.blob();
+      const m = (res.headers.get('Content-Disposition') || '').match(/filename="?([^"]+)"?/);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = m ? m[1] : `Ficha_${d.cliente_ref}.${formato}`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } catch (err) { KoguApi.toast(err.message, 'error'); }
+  }
   function renderFicha(d, ctx = {}) {
     const ind = d.indicadores || {};
     const p = d.periodos || {};
@@ -837,7 +856,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           <div class="row" style="align-items:flex-start;margin-bottom:8px">
             <div><div class="eyebrow">Ficha de cliente · ${esRolling ? `rolling 12 meses · ${r2} vs ${r1}` : `${r1} vs ${r2}`}</div>
               <h2 style="margin:4px 0 0">${KoguUi.escapeHtml(d.cliente_nombre || d.cliente_ref)}</h2></div>
-            <button class="btn" id="rcFichaClose">Cerrar ✕</button>
+            <div style="display:flex;gap:8px;align-items:center">
+              <button class="btn" data-ficha-export="pdf" title="Versión cliente: tono neutro, sólo kg">⬇ Exportar PDF</button>
+              <button class="btn" data-ficha-export="xlsx" title="Versión cliente: tono neutro, sólo kg">⬇ Exportar Excel</button>
+              <button class="btn" id="rcFichaClose">Cerrar ✕</button>
+            </div>
           </div>
           ${titular}
           <div class="grid-4" style="gap:12px;margin-bottom:8px">
@@ -859,6 +882,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     closeFicha();
     document.body.insertAdjacentHTML('beforeend', html);
     document.getElementById('rcFichaClose').onclick = closeFicha;
+    document.querySelectorAll('#rcFichaModal [data-ficha-export]').forEach(b => b.onclick = (e) =>
+      KoguUi.withLoading(e.currentTarget, () => exportarFicha(d, b.dataset.fichaExport), 'Generando…'));
     document.getElementById('rcFichaModal').onclick = e => { if (e.target.id === 'rcFichaModal') closeFicha(); };
   }
 
