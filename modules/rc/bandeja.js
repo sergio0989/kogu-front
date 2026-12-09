@@ -678,6 +678,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     return `${act} vs ${ref}`;
   }
   function closeFicha() { document.getElementById('rcFichaModal')?.remove(); }
+  // Los tres botones de la ficha con la misma medida y en una sola línea:
+  // sin esto el texto se partía y cada botón quedaba de distinto alto.
+  const BTN_FICHA = 'white-space:nowrap;min-width:132px;height:38px;padding:0 14px;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:6px';
   // Versión cliente de la ficha (PDF o Excel): tono neutro y sólo kg, para
   // leerla frente al cliente. Pide las MISMAS ventanas que la ficha abierta;
   // si no, el archivo mediría otra cosa que lo que se está viendo.
@@ -823,10 +826,10 @@ document.addEventListener('DOMContentLoaded', async () => {
               <h2 style="margin:4px 0 0">${KoguUi.escapeHtml(d.cliente_nombre || d.cliente_ref)}</h2>
               <div style="font-size:12px;color:var(--muted)">Cliente ${KoguUi.escapeHtml(d.cliente_ref)}${d.agente_nombre ? ` · Agente: ${KoguUi.escapeHtml(d.agente_nombre)}` : ''}</div>
             </div>
-            <div style="display:flex;gap:8px;align-items:center">
-              <button class="btn" data-ficha-export="pdf" title="Versión cliente: tono neutro, sólo kg">⬇ Exportar PDF</button>
-              <button class="btn" data-ficha-export="xlsx" title="Versión cliente: tono neutro, sólo kg">⬇ Exportar Excel</button>
-              <button class="btn" id="rcFichaClose">Cerrar ✕</button>
+            <div style="display:flex;gap:8px;align-items:center;flex-shrink:0">
+              <button class="btn" data-ficha-export="pdf" title="Versión cliente: tono neutro, sólo kg" style="${BTN_FICHA}">⬇ Exportar PDF</button>
+              <button class="btn" data-ficha-export="xlsx" title="Versión cliente: tono neutro, sólo kg" style="${BTN_FICHA}">⬇ Exportar Excel</button>
+              <button class="btn" id="rcFichaClose" style="${BTN_FICHA}">Cerrar ✕</button>
             </div>
           </div>
           ${indicadores}
