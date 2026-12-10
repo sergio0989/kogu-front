@@ -36,6 +36,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   let primeraCarga = true;
   let opcionesPp = [];
   let ppEtiqueta = 'Todas las ClavePP';
+  // Vista: 'renglones' (una línea de venta por fila) o 'resumen' (mes ×
+  // cliente × producto con la suma de cantidad y subtotal). Las dos usan el
+  // MISMO filtro, así que sus totales cuadran.
+  let vista = 'renglones';
+  let resumen = null;
 
   const $ = id => document.getElementById(id);
   const sel = id => $(id)?.value ?? '';
@@ -105,6 +110,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     </div>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px;align-items:end">
+      <div><div class="label-text">Vista</div>
+        <select class="select" id="fVista">
+          <option value="renglones">Renglones</option>
+          <option value="resumen">Resumen</option>
+        </select>
+      </div>
       <div><div class="label-text">Año</div>
         <select class="select" id="fAnio"><option value="${anioIni}">${anioIni}</option></select></div>
       <div><div class="label-text">Mes</div>
@@ -135,7 +146,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           <option value="nc">Solo notas de crédito</option>
         </select>
       </div>
-      <div><div class="label-text">Orden</div>
+      <div id="fOrdenBox"><div class="label-text">Orden</div>
         <select class="select" id="fOrden"><option value="fecha">Fecha reciente</option><option value="importe">Importe mayor</option></select>
       </div>
       <div style="grid-column:span 2">
@@ -177,6 +188,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     const qs = filtrosActuales();
     qs.set('limit', String(PAGINA));
     qs.set('offset', String(offset));
+    // El resumen necesita los catálogos (años, agentes, ClavePP), que vienen
+    // de /facturas: la primera carga siempre es la de renglones.
+    if (vista === 'resumen' && !primeraCarga) {
+      const rr = await KoguApi.apiFetch(`${BASE}/facturas/resumen?${qs.toString()}`);
+      resumen = KoguApi.unwrapData(rr);
+      renderCards(resumen.totales);
+      renderResumen();
+      return;
+    }
     const res = await KoguApi.apiFetch(`${BASE}/facturas?${qs.toString()}`);
     data = KoguApi.unwrapData(res);
     if (primeraCarga) {
@@ -186,6 +206,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       // diciendo otra cosa.
       if (llenarCatalogos()) return load(true);
     }
+    // Si la vista activa es el resumen (p. ej. al cambiar de empresa), los
+    // catálogos ya quedaron: ahora sí se pide el resumen.
+    if (vista === 'resumen') return load(false);
     renderCards();
     renderTabla();
   }
@@ -272,8 +295,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // ── Totales del filtro ────────────────────────────────────────────────────
-  function renderCards() {
-    const t = data.totales || {};
+  function renderCards(totales) {
+    const t = totales || data.totales || {};
     const sinCruce = Number(t.lineas_sin_cruce || 0);
     const nc = Number(t.lineas_nc || 0);
     const usd = Number(t.subtotal_usd || 0);
@@ -352,6 +375,66 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Suma de la PÁGINA, rotulada como tal: los totales del filtro completo
   // están arriba y no deben confundirse con esto.
+  // Vista resumen: un renglón por mes × cliente × producto × unidad. Cada
+  // mes abre con su subtotal (cantidad POR unidad y $), del filtro completo,
+  // así se lee aunque el mes cruce de una página a otra.
+  const etqMes = (a, m) => `${MESES[m] || m} ${a}`;
+  const cantUnidades = (pu) => (pu || []).map(u => `${num(u.cantidad)} ${esc(u.unidad)}`).join(' · ');
+  function renderResumen() {
+    const items = resumen.items || [];
+    const p = resumen.paginacion || { total: 0, limit: PAGINA, offset: 0 };
+    const desde = p.total ? p.offset + 1 : 0;
+    const hasta = Math.min(p.offset + items.length, p.total);
+    $('info').innerHTML = p.total
+      ? `${nf0.format(desde)}–${nf0.format(hasta)} de <b>${nf0.format(p.total)}</b> combinaciones mes · cliente · producto`
+      : 'Sin ventas para el filtro';
+    $('prevBtn').disabled = p.offset <= 0;
+    $('nextBtn').disabled = hasta >= p.total;
+    if (!items.length) { $('tabla').innerHTML = '<div class="empty">Sin ventas para el filtro.</div>'; return; }
+
+    const meses = new Map((resumen.meses || []).map(m => [`${m.anio}-${m.mes}`, m]));
+    let mesActual = '';
+    const filas = [];
+    for (const r of items) {
+      const k = `${r.anio}-${r.mes}`;
+      if (k !== mesActual) {
+        mesActual = k;
+        const m = meses.get(k) || {};
+        filas.push(`<tr style="background:var(--panel2,#f1f5f9);font-weight:700">
+          <td colspan="5">${etqMes(r.anio, r.mes)} <span style="font-weight:400;color:var(--muted);font-size:11px">· subtotal del mes</span></td>
+          <td style="text-align:right;white-space:nowrap">${cantUnidades(m.por_unidad)}</td>
+          <td style="text-align:right;white-space:nowrap">${money(m.subtotal_mxn)}${Number(m.subtotal_usd || 0)
+            ? `<div style="font-size:10px;font-weight:600;color:var(--brand,#2563eb)">US$${Number(m.subtotal_usd).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>` : ''}</td>
+          <td></td>
+        </tr>`);
+      }
+      const ant = (r.claves_anteriores || []).length ? `<div style="font-size:10px;color:var(--muted)">antes ${esc(r.claves_anteriores.join(', '))}</div>` : '';
+      const usd = Number(r.subtotal_usd || 0)
+        ? `<div style="font-size:10px;font-weight:600;color:var(--brand,#2563eb)" title="Lo facturado en dólares">US$${Number(r.subtotal_usd).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>` : '';
+      filas.push(`<tr${Number(r.subtotal_mxn || 0) < 0 ? ' style="background:rgba(180,83,9,.06)"' : ''}>
+        <td style="white-space:nowrap">${etqMes(r.anio, r.mes)}</td>
+        <td><div style="font-weight:600">${esc(r.cliente_nombre || ('Cliente ' + r.cve_cte))}</div>
+          <div style="font-size:11px;color:var(--muted)">cve ${esc(r.cve_cte)}</div></td>
+        <td><span class="chip-compact">${esc(r.cve_prod || '—')}</span>
+          <div style="font-size:11px;color:var(--muted)">${esc(r.desc_prod || '')}</div>${ant}</td>
+        <td style="text-align:center;font-size:11px">${esc(r.unidad || '—')}</td>
+        <td style="text-align:right">${nf0.format(Number(r.facturas || 0))}</td>
+        <td style="text-align:right;white-space:nowrap">${num(r.cantidad)}</td>
+        <td style="text-align:right;white-space:nowrap;font-weight:600">${money(r.subtotal_mxn)}${usd}</td>
+        <td style="text-align:right;white-space:nowrap">${r.precio_promedio == null ? '—' : money(r.precio_promedio)}</td>
+      </tr>`);
+    }
+    $('tabla').innerHTML = `
+      <div class="table-wrap"><table><thead><tr>
+        <th>Mes</th><th>Cliente</th><th>Producto</th>
+        <th style="text-align:center">Unidad</th>
+        <th style="text-align:right">Facturas</th>
+        <th style="text-align:right">Cantidad</th>
+        <th style="text-align:right">Subtotal $</th>
+        <th style="text-align:right" title="Subtotal ÷ cantidad">Precio prom.</th>
+      </tr></thead><tbody>${filas.join('')}</tbody></table></div>`;
+  }
+
   function pie(items) {
     const s = (f) => items.reduce((a, x) => a + Number(x[f] || 0), 0);
     return `<tfoot><tr style="border-top:2px solid var(--line);font-weight:700;background:var(--panel2,#f8fafc)">
@@ -369,8 +452,68 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Exporta el FILTRO COMPLETO, no la página: bajar 100 renglones cuando el
   // filtro tiene 8,000 sería una trampa. Se pide en bloques hasta el tope.
   const TOPE_EXPORT = 20000;
+  // Excel del resumen: hoja con las combinaciones y otra con el subtotal
+  // por mes (en hoja aparte para no romper el autofiltro de la primera).
+  async function exportarResumen() {
+    const total = Number(resumen?.paginacion?.total || 0);
+    if (!total) { KoguApi.toast('No hay ventas que exportar.', 'error'); return; }
+    const meta = Math.min(total, TOPE_EXPORT);
+    const bloques = [];
+    let meses = [];
+    for (let off = 0; off < meta; off += 500) {
+      const qs = filtrosActuales();
+      qs.set('limit', '500'); qs.set('offset', String(off));
+      const d = KoguApi.unwrapData(await KoguApi.apiFetch(`${BASE}/facturas/resumen?${qs.toString()}`));
+      bloques.push(...(d?.items || []));
+      meses = d?.meses || meses;
+    }
+    const filas = bloques.map(r => ({
+      'Mes': etqMes(r.anio, r.mes), 'Cve cliente': r.cve_cte, 'Cliente': r.cliente_nombre || '',
+      'Producto': r.cve_prod || '', 'Descripción': r.desc_prod || '',
+      'Claves anteriores': (r.claves_anteriores || []).join(', '),
+      'Unidad': r.unidad || '', 'Facturas': Number(r.facturas || 0),
+      'Cantidad': Number(r.cantidad || 0), 'Subtotal $': Number(r.subtotal_mxn || 0),
+      'Subtotal USD': Number(r.subtotal_usd || 0) || null,
+      'Precio promedio': r.precio_promedio == null ? null : Number(r.precio_promedio),
+    }));
+    const cols = [
+      { k: 'Mes', w: 10 }, { k: 'Cve cliente', w: 12 }, { k: 'Cliente', w: 34 },
+      { k: 'Producto', w: 16 }, { k: 'Descripción', w: 40 }, { k: 'Claves anteriores', w: 16 },
+      { k: 'Unidad', w: 9 }, { k: 'Facturas', w: 10, z: '#,##0' },
+      { k: 'Cantidad', w: 14, z: '#,##0.000' }, { k: 'Subtotal $', w: 16, z: '"$"#,##0.00' },
+      { k: 'Subtotal USD', w: 15, z: '"$"#,##0.00' }, { k: 'Precio promedio', w: 15, z: '"$"#,##0.0000' },
+    ];
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(filas, { header: cols.map(c => c.k) });
+    ws['!cols'] = cols.map(c => ({ wch: c.w }));
+    const rango = XLSX.utils.decode_range(ws['!ref']);
+    for (let C = 0; C <= rango.e.c; C++) {
+      const z = cols[C]?.z;
+      if (!z) continue;
+      for (let R = 1; R <= rango.e.r; R++) {
+        const cel = ws[XLSX.utils.encode_cell({ r: R, c: C })];
+        if (cel && cel.t === 'n') cel.z = z;
+      }
+    }
+    ws['!autofilter'] = { ref: ws['!ref'] };
+    XLSX.utils.book_append_sheet(wb, ws, 'Resumen');
+    const filasMes = [];
+    for (const m of meses) for (const u of (m.por_unidad || [])) {
+      filasMes.push({ 'Mes': etqMes(m.anio, m.mes), 'Unidad': u.unidad, 'Cantidad': Number(u.cantidad || 0),
+        'Subtotal $': Number(m.subtotal_mxn || 0), 'Subtotal USD': Number(m.subtotal_usd || 0) || null });
+    }
+    const ws2 = XLSX.utils.json_to_sheet(filasMes, { header: ['Mes', 'Unidad', 'Cantidad', 'Subtotal $', 'Subtotal USD'] });
+    ws2['!cols'] = [{ wch: 10 }, { wch: 9 }, { wch: 14 }, { wch: 16 }, { wch: 15 }];
+    XLSX.utils.book_append_sheet(wb, ws2, 'Subtotal por mes');
+    const etq = sel('fAnio') || 'todos';
+    XLSX.writeFile(wb, `KOGU_facturas_resumen_${etq}${sel('fMes') ? '_' + sel('fMes') : ''}.xlsx`);
+    KoguApi.toast(`${filas.length} combinaciones exportadas${total > TOPE_EXPORT ? ` (tope ${nf0.format(TOPE_EXPORT)}, afina el filtro)` : ''}`,
+      total > TOPE_EXPORT ? 'error' : 'success');
+  }
+
   async function exportar() {
     if (typeof XLSX === 'undefined') { KoguApi.toast('SheetJS no cargó. Recarga la página.', 'error'); return; }
+    if (vista === 'resumen') return exportarResumen();
     const total = Number(data?.paginacion?.total || 0);
     if (!total) { KoguApi.toast('No hay renglones que exportar.', 'error'); return; }
     const meta = Math.min(total, TOPE_EXPORT);
@@ -455,6 +598,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   ['fAnio', 'fMes', 'fAgente', 'fCruce', 'fMoneda', 'fTipo', 'fOrden']
     .forEach(id => { $(id).onchange = () => load(true); });
   $('fSublineaBtn').onclick = abrirPickerPp;
+  $('fVista').onchange = () => {
+    vista = sel('fVista') === 'resumen' ? 'resumen' : 'renglones';
+    // El resumen siempre ordena por mes, cliente y producto.
+    $('fOrdenBox').style.display = vista === 'resumen' ? 'none' : '';
+    load(true);
+  };
   let qTimer = null;
   $('fQ').oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(() => load(true), 350); };
   $('prevBtn').onclick = () => { offset = Math.max(0, offset - PAGINA); load(false); };
