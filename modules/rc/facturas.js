@@ -295,6 +295,18 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // ── Totales del filtro ────────────────────────────────────────────────────
+  // La tarjeta dice kilos y sólo suma kilos: las demás unidades van aparte.
+  // Antes sumaba todo como kg (nov-2026: 531,261 "kg", de los que 526,012.668
+  // eran kilos — captura del 10-dic-2026). Con un backend sin por_unidad se
+  // conserva la suma de antes.
+  const kgDe = t => {
+    if (!Array.isArray(t.por_unidad)) return Number(t.cantidad || 0);
+    return t.por_unidad.filter(u => /^KGS?$/i.test(String(u.unidad).trim())).reduce((s, u) => s + Number(u.cantidad || 0), 0);
+  };
+  const otrasUnidades = t => (t.por_unidad || [])
+    .filter(u => !/^KGS?$/i.test(String(u.unidad).trim()) && Number(u.cantidad || 0) !== 0)
+    .map(u => `${nf0.format(Number(u.cantidad))} ${u.unidad}`).join(' · ')
+    .replace(/^(.)/, '+ $1');
   function renderCards(totales) {
     const t = totales || data.totales || {};
     const sinCruce = Number(t.lineas_sin_cruce || 0);
@@ -302,7 +314,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const usd = Number(t.subtotal_usd || 0);
     $('cards').innerHTML = [
       miniCard('Renglones', nf0.format(Number(t.lineas || 0)), `${nf0.format(Number(t.facturas || 0))} facturas · ${nf0.format(Number(t.clientes || 0))} clientes`),
-      miniCard('Cantidad', `${nf0.format(Number(t.cantidad || 0))} kg`, 'suma del filtro'),
+      miniCard('Cantidad', `${nf0.format(kgDe(t))} kg`, otrasUnidades(t) || 'suma del filtro'),
       miniCard('Subtotal', moneyC(t.subtotal_mxn), 'MXN, sin IVA'),
       miniCard('IVA', moneyC(t.iva_mxn), 'total − subtotal'),
       miniCard('Total', moneyC(t.total_mxn), 'MXN, con IVA'),
@@ -379,7 +391,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   // mes abre con su subtotal (cantidad POR unidad y $), del filtro completo,
   // así se lee aunque el mes cruce de una página a otra.
   const etqMes = (a, m) => `${MESES[m] || m} ${a}`;
-  const cantUnidades = (pu) => (pu || []).map(u => `${num(u.cantidad)} ${esc(u.unidad)}`).join(' · ');
+  // Una unidad por renglón, de mayor a menor: en noviembre 2026 (captura del
+  // 10-dic) eran seis unidades en una sola línea y se encimaban con el $.
+  const cantUnidades = (pu) => (pu || []).slice()
+    .sort((a, b) => Number(b.cantidad || 0) - Number(a.cantidad || 0))
+    .map(u => `<div style="white-space:nowrap">${num(u.cantidad)} ${esc(u.unidad)}</div>`).join('');
   function renderResumen() {
     const items = resumen.items || [];
     const p = resumen.paginacion || { total: 0, limit: PAGINA, offset: 0 };
@@ -402,7 +418,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const m = meses.get(k) || {};
         filas.push(`<tr style="background:var(--panel2,#f1f5f9);font-weight:700">
           <td colspan="5">${etqMes(r.anio, r.mes)} <span style="font-weight:400;color:var(--muted);font-size:11px">· subtotal del mes</span></td>
-          <td style="text-align:right;white-space:nowrap">${cantUnidades(m.por_unidad)}</td>
+          <td style="text-align:right;vertical-align:top">${cantUnidades(m.por_unidad)}</td>
           <td style="text-align:right;white-space:nowrap">${money(m.subtotal_mxn)}${Number(m.subtotal_usd || 0)
             ? `<div style="font-size:10px;font-weight:600;color:var(--brand,#2563eb)">US$${Number(m.subtotal_usd).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>` : ''}</td>
           <td></td>

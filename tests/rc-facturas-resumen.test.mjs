@@ -148,6 +148,45 @@ await check('Excel del resumen: columnas del resumen y nombre propio', async () 
   assert.equal(fila['Subtotal $'], 6378.636);
 });
 
+// §16.5 — CASO REAL (dev, 10-dic-2026, captura de Sergio): noviembre 2026,
+// todos los agentes, 186 combinaciones. El subtotal del mes trae SEIS
+// unidades y en una sola línea se encimaba con la columna Subtotal $:
+//   «3 99 · 0 BIDON · 1,750 BOL · 526,012.668 KG · 2 NA · 3,493 PIEZA».
+// Regla: una unidad por renglón dentro de la celda Cantidad, de mayor a
+// menor, y el $ en su propia celda.
+await check('subtotal con varias unidades: una por renglón, de mayor a menor, sin encimarse con el $', async () => {
+  const nov = { ...FX.resumen,
+    meses: [{ anio: 2026, mes: 11, subtotal_mxn: 35921926.54, subtotal_usd: 1294433.12,
+      por_unidad: [{ unidad: '99', cantidad: 3 }, { unidad: 'BIDON', cantidad: 0 }, { unidad: 'BOL', cantidad: 1750 },
+        { unidad: 'KG', cantidad: 526012.668 }, { unidad: 'NA', cantidad: 2 }, { unidad: 'PIEZA', cantidad: 3493 }] }],
+    items: FX.resumen.items.map((i) => ({ ...i, mes: 11 })) };
+  window.KoguApi.apiFetch = async (u) => (u.includes('/facturas/resumen') ? { ok: true, data: nov } : { ok: true, data: FX.facturas });
+  $('fMes').value = '11'; $('fMes').onchange?.(); await new Promise((r) => setTimeout(r, 300));
+  const fila = window.document.querySelector('#tabla tbody tr');
+  assert.match(fila.textContent, /Nov 2026/);
+  const celdaCant = fila.cells[1 + [...fila.cells].findIndex((c) => /subtotal del mes/.test(c.textContent))];
+  const lineas = [...celdaCant.querySelectorAll('div')].map((d) => d.textContent.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(lineas, ['526,012.668 KG', '3,493 PIEZA', '1,750 BOL', '3 99', '2 NA', '0 BIDON'], `cantidad: ${lineas.join(' | ')}`);
+  assert.ok(!/\$/.test(celdaCant.textContent), 'el $ está en la celda de cantidad');
+  assert.match(celdaCant.nextElementSibling.textContent, /35,921,926\.54/);
+});
+
+// §16.5 — CASO REAL (dev, 10-dic-2026): la tarjeta decía «531,261 kg» en
+// noviembre; kilos eran 526,012.668 y lo demás otras unidades.
+await check('tarjeta Cantidad: sólo kilos (526,013 kg) y las otras unidades aparte', async () => {
+  const tot = { ...FX.resumen.totales, cantidad: 531261.668,
+    por_unidad: [{ unidad: 'KG', cantidad: 526012.668 }, { unidad: 'PIEZA', cantidad: 3493 }, { unidad: 'BOL', cantidad: 1750 },
+      { unidad: '99', cantidad: 3 }, { unidad: 'NA', cantidad: 2 }, { unidad: 'BIDON', cantidad: 0 }] };
+  window.KoguApi.apiFetch = async (u) => (u.includes('/facturas/resumen')
+    ? { ok: true, data: { ...FX.resumen, totales: tot } } : { ok: true, data: FX.facturas });
+  $('fMes').value = '11'; $('fMes').onchange?.(); await new Promise((r) => setTimeout(r, 300));
+  const t = txt('cards');
+  assert.match(t, /526,013 kg/, t);
+  assert.ok(!/531,26\d kg/.test(t), 'sigue sumando todas las unidades como kg');
+  assert.match(t, /3,493 PIEZA/, t);
+  assert.match(t, /1,750 BOL/, t);
+});
+
 console.log(`\n${'─'.repeat(64)}\n  verde: ${verde.length}   rojo: ${rojo.length}`);
 if (rojo.length) { console.log('\n  EN ROJO:'); for (const [n, m] of rojo) console.log(`   ✗ ${n}\n       ${m}`); }
 process.exit(rojo.length ? 1 : 0);
