@@ -195,6 +195,60 @@ await check('factura 27354 (SACO): la tarjeta dice 2,000 kg, no 0 kg', async () 
   assert.ok(!/\b0 kg/.test(t), t);
 });
 
+// Filtro por cliente (Sergio, 10-dic-2026: «no tenemos filtro por cliente»,
+// «que sea un modal con búsqueda»). El catálogo viene del backend en
+// /facturas (fixture: salida real del backend). Va a las dos vistas.
+window.KoguApi.apiFetch = async (u) => {
+  pedidos.push(u);
+  if (u.includes('/facturas/resumen')) return { ok: true, data: FX.resumen };
+  return { ok: true, data: FX.facturas };
+};
+$('fMes').value = '10'; $('fMes').onchange?.(); await new Promise((r) => setTimeout(r, 300));
+const picker = () => window.document.querySelector('.kogu-picker-dialog');
+
+await check('cliente: botón «Todos los clientes» que abre un modal con búsqueda', async () => {
+  const b = $('fClienteBtn');
+  assert.ok(b, 'no hay filtro de cliente');
+  assert.match(b.textContent, /Todos los clientes/);
+  b.click();
+  assert.ok(picker(), 'no abrió el modal');
+  assert.match(picker().textContent, /Filtrar por cliente/);
+  const inp = picker().querySelector('[data-picker-search]');
+  inp.value = 'agropar'; inp.dispatchEvent(new window.Event('input'));
+  const filas = [...picker().querySelectorAll('[data-picker-idx]')];
+  assert.equal(filas.length, 1, `filas: ${filas.map((f) => f.textContent.trim()).join(' | ')}`);
+  assert.match(filas[0].textContent, /AGROPARQUE SAN MIGUEL VIA VERDE/);
+});
+
+await check('cliente: al escoger AGROPARQUE pide cliente=377 y el botón lo dice', async () => {
+  pedidos.length = 0;
+  picker().querySelector('[data-picker-idx]').click();
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(!picker(), 'el modal sigue abierto');
+  const f = pedidos.find((u) => /\/facturas\?/.test(u));
+  assert.ok(f && new URL(f, 'http://x').searchParams.get('cliente') === '377', `pedido: ${f}`);
+  assert.match($('fClienteBtn').textContent, /AGROPARQUE/);
+});
+
+await check('cliente: también filtra el resumen', async () => {
+  pedidos.length = 0;
+  $('fVista').value = 'resumen'; $('fVista').onchange?.(); await new Promise((r) => setTimeout(r, 300));
+  const r = pedidos.find((u) => u.includes('/facturas/resumen'));
+  assert.ok(r && new URL(r, 'http://x').searchParams.get('cliente') === '377', `pedido: ${r}`);
+});
+
+await check('cliente: «Todos los clientes» en el modal quita el filtro', async () => {
+  pedidos.length = 0;
+  $('fClienteBtn').click();
+  const filas = [...picker().querySelectorAll('[data-picker-idx]')];
+  const todos = filas.find((f) => /Todos los clientes/.test(f.textContent));
+  assert.ok(todos, 'no hay opción para quitar el filtro');
+  todos.click(); await new Promise((r) => setTimeout(r, 300));
+  const r = pedidos.find((u) => u.includes('/facturas'));
+  assert.ok(r && !new URL(r, 'http://x').searchParams.get('cliente'), `pedido: ${r}`);
+  assert.match($('fClienteBtn').textContent, /Todos los clientes/);
+});
+
 console.log(`\n${'─'.repeat(64)}\n  verde: ${verde.length}   rojo: ${rojo.length}`);
 if (rojo.length) { console.log('\n  EN ROJO:'); for (const [n, m] of rojo) console.log(`   ✗ ${n}\n       ${m}`); }
 process.exit(rojo.length ? 1 : 0);

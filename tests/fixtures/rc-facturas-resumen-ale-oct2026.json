@@ -1031,6 +1031,80 @@
     "anios": [
       2026
     ],
+    "clientes": [
+      {
+        "cve_cte": "377",
+        "nombre": "AGROPARQUE SAN MIGUEL VIA VERDE"
+      },
+      {
+        "cve_cte": "904",
+        "nombre": "ALYS ALIMENTOS"
+      },
+      {
+        "cve_cte": "908",
+        "nombre": "ANAIS PEREZ LOMAN"
+      },
+      {
+        "cve_cte": "906",
+        "nombre": "BURCHERS"
+      },
+      {
+        "cve_cte": "5555",
+        "nombre": "CLIENTE DE OTRO AGENTE"
+      },
+      {
+        "cve_cte": "902",
+        "nombre": "ERNESTO IBARRA Y CIA"
+      },
+      {
+        "cve_cte": "905",
+        "nombre": "GRUPO INDUSTRIAL CUADRITOS BIOTEK"
+      },
+      {
+        "cve_cte": "4",
+        "nombre": "HERDEZ"
+      },
+      {
+        "cve_cte": "909",
+        "nombre": "JOSE FERNANDO DE LA ROCHA REMBAO"
+      },
+      {
+        "cve_cte": "907",
+        "nombre": "KERRY GUATEMALA, SOCIEDAD ANONIMA"
+      },
+      {
+        "cve_cte": "901",
+        "nombre": "KERRY INGREDIENTS (DE MEXICO)"
+      },
+      {
+        "cve_cte": "903",
+        "nombre": "MCCORMICK PESA"
+      },
+      {
+        "cve_cte": "199",
+        "nombre": "NOVALIMENTOS DE MEXICO"
+      },
+      {
+        "cve_cte": "900",
+        "nombre": "PRODEA"
+      },
+      {
+        "cve_cte": "216",
+        "nombre": "PRODUCTOS CHATA"
+      },
+      {
+        "cve_cte": "253",
+        "nombre": "SANA PREMIUM FOODS"
+      },
+      {
+        "cve_cte": "21",
+        "nombre": "SAPORIS COMERCIAL"
+      },
+      {
+        "cve_cte": "910",
+        "nombre": "SUPPLIES REFACCIONES MEXICO"
+      }
+    ],
     "paginacion": {
       "total": 28,
       "limit": 100,

@@ -36,6 +36,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   let primeraCarga = true;
   let opcionesPp = [];
   let ppEtiqueta = 'Todas las ClavePP';
+  let opcionesCliente = [];
   // Vista: 'renglones' (una línea de venta por fila) o 'resumen' (mes ×
   // cliente × producto con la suma de cantidad y subtotal). Las dos usan el
   // MISMO filtro, así que sus totales cuadran.
@@ -128,6 +129,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         <button class="btn" type="button" id="fSublineaBtn" style="width:100%;text-align:left;font-weight:400">Todas las ClavePP</button>
         <input type="hidden" id="fSublinea" value=""/>
       </div>
+      <div><div class="label-text">Cliente</div>
+        <button class="btn" type="button" id="fClienteBtn" style="width:100%;text-align:left;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Todos los clientes</button>
+        <input type="hidden" id="fCliente" value=""/>
+      </div>
       <div><div class="label-text">Agente</div><select class="select" id="fAgente"><option value="">Todos</option></select></div>
       <div><div class="label-text">Cruce al PP</div>
         <select class="select" id="fCruce">
@@ -174,7 +179,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // ── Carga ─────────────────────────────────────────────────────────────────
   function filtrosActuales() {
     const qs = new URLSearchParams();
-    const map = { anio: 'fAnio', mes: 'fMes', agente: 'fAgente',
+    const map = { anio: 'fAnio', mes: 'fMes', cliente: 'fCliente', agente: 'fAgente',
                   cruce: 'fCruce', moneda: 'fMoneda', tipo: 'fTipo', orden: 'fOrden', q: 'fQ' };
     for (const [k, id] of Object.entries(map)) if (sel(id)) qs.set(k, sel(id));
     const pp = sel('fSublinea');
@@ -233,6 +238,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     // que ya usan comex, lab, mat y Asignación PP.
     opcionesPp = armarOpcionesPp();
 
+    // Clientes con venta en la empresa activa, para el modal con búsqueda.
+    // Si el cliente elegido no es de esta empresa (cambio de empresa), se
+    // quita el filtro para no arrastrar datos de la otra.
+    opcionesCliente = [{ cve_cte: '', nombre: 'Todos los clientes', clave: '' }]
+      .concat((data.clientes || []).map(c => ({ cve_cte: String(c.cve_cte), nombre: c.nombre || `Cliente ${c.cve_cte}`, clave: String(c.cve_cte) })));
+    if (sel('fCliente') && !opcionesCliente.some(c => c.cve_cte === sel('fCliente'))) ponerCliente(opcionesCliente[0]);
+
     $('fAgente').innerHTML = '<option value="">Todos</option><option value="__SIN__">— sin agente —</option>'
       + (data.agentes || []).map(a => `<option value="${esc(a.agente_id)}">${esc(a.nombre)}</option>`).join('');
     return cambio;
@@ -269,6 +281,27 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
     return items;
+  }
+
+  function ponerCliente(c) {
+    $('fCliente').value = c.cve_cte;
+    $('fClienteBtn').textContent = c.cve_cte ? c.nombre : 'Todos los clientes';
+    $('fClienteBtn').title = c.cve_cte ? `${c.nombre} · cve ${c.cve_cte}` : '';
+    $('fClienteBtn').style.fontWeight = c.cve_cte ? '600' : '400';
+  }
+  function abrirPickerCliente() {
+    if (opcionesCliente.length <= 1) { KoguApi.toast('Todavía no se cargó la lista de clientes.', 'error'); return; }
+    const actual = opcionesCliente.find(c => c.cve_cte && c.cve_cte === sel('fCliente'));
+    KoguUi.openSearchPicker({
+      title: 'Filtrar por cliente',
+      items: opcionesCliente,
+      columns: [
+        { key: 'nombre', label: 'Cliente', primary: true },
+        { key: 'clave',  label: 'Clave' },
+      ],
+      placeholder: actual ? `Actual: ${actual.nombre} — buscar otro…` : 'Buscar por nombre o clave…',
+      onSelect: (c) => { ponerCliente(c); load(true); },
+    });
   }
 
   function abrirPickerPp() {
@@ -596,6 +629,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   ['fAnio', 'fMes', 'fAgente', 'fCruce', 'fMoneda', 'fTipo', 'fOrden']
     .forEach(id => { $(id).onchange = () => load(true); });
   $('fSublineaBtn').onclick = abrirPickerPp;
+  $('fClienteBtn').onclick = abrirPickerCliente;
   $('fVista').onchange = () => {
     vista = sel('fVista') === 'resumen' ? 'resumen' : 'renglones';
     // El resumen siempre ordena por mes, cliente y producto.
