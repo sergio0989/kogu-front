@@ -106,9 +106,12 @@ await check('el resumen pide /facturas/resumen con los mismos filtros que los re
 
 await check('la tabla del resumen trae sus columnas', async () => {
   const ths = [...window.document.querySelectorAll('#tabla th')].map((t) => t.textContent.trim());
-  for (const c of ['Mes', 'Cliente', 'Producto', 'Unidad', 'Facturas', 'Cantidad', 'Subtotal $', 'Precio prom.']) {
+  for (const c of ['Mes', 'Cliente', 'Producto', 'Facturas', 'Cantidad (kg)', 'Subtotal $', 'Precio prom.']) {
     assert.ok(ths.some((t) => t.startsWith(c)), `falta la columna ${c}: ${ths.join(' | ')}`);
   }
+  // cant_surt ya viene en kg (Sergio, 10-dic-2026): la unidad del ERP no es
+  // la de la cantidad y no va como columna.
+  assert.ok(!ths.includes('Unidad'), `sigue la columna Unidad: ${ths.join(' | ')}`);
 });
 
 await check('primer renglón real: AGROPARQUE ADE0081-S, 100 kg, $6,378.64', async () => {
@@ -123,7 +126,7 @@ await check('primer renglón real: AGROPARQUE ADE0081-S, 100 kg, $6,378.64', asy
 await check('subtotal de octubre: 26,051.793 KG y $3,253,736.22', async () => {
   const t = txt('tabla');
   assert.match(t, /Oct 2026/);
-  assert.match(t, /26,051\.793\s*KG/);
+  assert.match(t, /26,051\.793\s*kg/);
   assert.match(t, /3,253,736\.22/);
 });
 
@@ -142,49 +145,54 @@ await check('Excel del resumen: columnas del resumen y nombre propio', async () 
   assert.ok(l, `no generó libro (${errores.join(' | ')})`);
   assert.match(l.nombre, /resumen/i);
   const ws = l.wb.hojas[0].ws;
-  for (const c of ['Mes', 'Cliente', 'Producto', 'Unidad', 'Cantidad', 'Subtotal $']) assert.ok(ws.header.includes(c), `falta ${c}`);
+  for (const c of ['Mes', 'Cliente', 'Producto', 'Cantidad (kg)', 'Subtotal $']) assert.ok(ws.header.includes(c), `falta ${c}`);
+  assert.ok(!ws.header.includes('Unidad'), 'sigue la columna Unidad');
   const fila = ws.filas.find((f) => f.Producto === 'ADE0081-S');
-  assert.equal(fila.Cantidad, 100);
+  assert.equal(fila['Cantidad (kg)'], 100);
   assert.equal(fila['Subtotal $'], 6378.636);
 });
 
 // §16.5 — CASO REAL (dev, 10-dic-2026, captura de Sergio): noviembre 2026,
-// todos los agentes, 186 combinaciones. El subtotal del mes trae SEIS
-// unidades y en una sola línea se encimaba con la columna Subtotal $:
-//   «3 99 · 0 BIDON · 1,750 BOL · 526,012.668 KG · 2 NA · 3,493 PIEZA».
-// Regla: una unidad por renglón dentro de la celda Cantidad, de mayor a
-// menor, y el $ en su propia celda.
-await check('subtotal con varias unidades: una por renglón, de mayor a menor, sin encimarse con el $', async () => {
-  const nov = { ...FX.resumen,
-    meses: [{ anio: 2026, mes: 11, subtotal_mxn: 35921926.54, subtotal_usd: 1294433.12,
-      por_unidad: [{ unidad: '99', cantidad: 3 }, { unidad: 'BIDON', cantidad: 0 }, { unidad: 'BOL', cantidad: 1750 },
-        { unidad: 'KG', cantidad: 526012.668 }, { unidad: 'NA', cantidad: 2 }, { unidad: 'PIEZA', cantidad: 3493 }] }],
-    items: FX.resumen.items.map((i) => ({ ...i, mes: 11 })) };
-  window.KoguApi.apiFetch = async (u) => (u.includes('/facturas/resumen') ? { ok: true, data: nov } : { ok: true, data: FX.facturas });
-  $('fMes').value = '11'; $('fMes').onchange?.(); await new Promise((r) => setTimeout(r, 300));
+// todos los agentes. Regla de Sergio el mismo día: cant_surt YA está en kg
+// («es como el importe: la moneda es dólares pero el importe ya está en
+// pesos»). El subtotal del mes y la tarjeta suman todo como kg: 531,261.668.
+const NOV = { ...FX.resumen,
+  totales: { ...FX.resumen.totales, cantidad: 531261.668 },
+  meses: [{ anio: 2026, mes: 11, cantidad: 531261.668, subtotal_mxn: 35921926.54, subtotal_usd: 1294433.12 }],
+  items: FX.resumen.items.map((i) => ({ ...i, mes: 11 })) };
+window.KoguApi.apiFetch = async (u) => (u.includes('/facturas/resumen') ? { ok: true, data: NOV } : { ok: true, data: FX.facturas });
+$('fMes').value = '11'; $('fMes').onchange?.(); await new Promise((r) => setTimeout(r, 300));
+
+await check('subtotal de noviembre: 531,261.668 kg en la celda de cantidad y el $ aparte', async () => {
   const fila = window.document.querySelector('#tabla tbody tr');
   assert.match(fila.textContent, /Nov 2026/);
-  const celdaCant = fila.cells[1 + [...fila.cells].findIndex((c) => /subtotal del mes/.test(c.textContent))];
-  const lineas = [...celdaCant.querySelectorAll('div')].map((d) => d.textContent.replace(/\s+/g, ' ').trim());
-  assert.deepEqual(lineas, ['526,012.668 KG', '3,493 PIEZA', '1,750 BOL', '3 99', '2 NA', '0 BIDON'], `cantidad: ${lineas.join(' | ')}`);
-  assert.ok(!/\$/.test(celdaCant.textContent), 'el $ está en la celda de cantidad');
+  const i = [...fila.cells].findIndex((c) => /subtotal del mes/.test(c.textContent));
+  const celdaCant = fila.cells[i + 1];
+  assert.equal(celdaCant.textContent.replace(/\s+/g, ' ').trim(), '531,261.668 kg');
   assert.match(celdaCant.nextElementSibling.textContent, /35,921,926\.54/);
 });
 
-// §16.5 — CASO REAL (dev, 10-dic-2026): la tarjeta decía «531,261 kg» en
-// noviembre; kilos eran 526,012.668 y lo demás otras unidades.
-await check('tarjeta Cantidad: sólo kilos (526,013 kg) y las otras unidades aparte', async () => {
-  const tot = { ...FX.resumen.totales, cantidad: 531261.668,
-    por_unidad: [{ unidad: 'KG', cantidad: 526012.668 }, { unidad: 'PIEZA', cantidad: 3493 }, { unidad: 'BOL', cantidad: 1750 },
-      { unidad: '99', cantidad: 3 }, { unidad: 'NA', cantidad: 2 }, { unidad: 'BIDON', cantidad: 0 }] };
-  window.KoguApi.apiFetch = async (u) => (u.includes('/facturas/resumen')
-    ? { ok: true, data: { ...FX.resumen, totales: tot } } : { ok: true, data: FX.facturas });
-  $('fMes').value = '11'; $('fMes').onchange?.(); await new Promise((r) => setTimeout(r, 300));
+await check('tarjeta Cantidad: 531,262 kg, sin partir por unidad', async () => {
   const t = txt('cards');
-  assert.match(t, /526,013 kg/, t);
-  assert.ok(!/531,26\d kg/.test(t), 'sigue sumando todas las unidades como kg');
-  assert.match(t, /3,493 PIEZA/, t);
-  assert.match(t, /1,750 BOL/, t);
+  assert.match(t, /531,262 kg/, t);
+  assert.ok(!/PIEZA|BOL/.test(t), t);
+});
+
+// §16.5 — CASO REAL (captura de Sergio, 10-dic-2026): factura A 27354,
+// unidad SACO, Peso total del ERP 2,000.0000; la tarjeta decía «0 kg».
+// Respuesta tal como la daba el backend ese día (con por_unidad): el front
+// debe leer la cantidad como kg y no filtrar por unidad.
+const F27354 = { ...FX.facturas,
+  totales: { ...FX.facturas.totales, lineas: 4, facturas: 1, clientes: 1, cantidad: 2000,
+    subtotal_mxn: 327500, total_mxn: 327500, iva_mxn: 0, subtotal_usd: 0,
+    por_unidad: [{ unidad: 'SACO', cantidad: 2000 }] } };
+window.KoguApi.apiFetch = async (u) => (u.includes('/facturas/resumen') ? { ok: true, data: NOV } : { ok: true, data: F27354 });
+$('fVista').value = 'renglones'; $('fVista').onchange?.(); await new Promise((r) => setTimeout(r, 300));
+
+await check('factura 27354 (SACO): la tarjeta dice 2,000 kg, no 0 kg', async () => {
+  const t = txt('cards');
+  assert.match(t, /2,000 kg/, t);
+  assert.ok(!/\b0 kg/.test(t), t);
 });
 
 console.log(`\n${'─'.repeat(64)}\n  verde: ${verde.length}   rojo: ${rojo.length}`);

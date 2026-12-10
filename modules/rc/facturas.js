@@ -295,18 +295,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   // ── Totales del filtro ────────────────────────────────────────────────────
-  // La tarjeta dice kilos y sólo suma kilos: las demás unidades van aparte.
-  // Antes sumaba todo como kg (nov-2026: 531,261 "kg", de los que 526,012.668
-  // eran kilos — captura del 10-dic-2026). Con un backend sin por_unidad se
-  // conserva la suma de antes.
-  const kgDe = t => {
-    if (!Array.isArray(t.por_unidad)) return Number(t.cantidad || 0);
-    return t.por_unidad.filter(u => /^KGS?$/i.test(String(u.unidad).trim())).reduce((s, u) => s + Number(u.cantidad || 0), 0);
-  };
-  const otrasUnidades = t => (t.por_unidad || [])
-    .filter(u => !/^KGS?$/i.test(String(u.unidad).trim()) && Number(u.cantidad || 0) !== 0)
-    .map(u => `${nf0.format(Number(u.cantidad))} ${u.unidad}`).join(' · ')
-    .replace(/^(.)/, '+ $1');
+  // cant_surt ya viene en kg sea cual sea la unidad del ERP (Sergio,
+  // 10-dic-2026), como subt_prod ya viene en pesos. La tarjeta suma todo como
+  // kg y no filtra por unidad: con sólo «KG» la factura 27354 (SACO, Peso
+  // total 2,000) decía «0 kg».
   function renderCards(totales) {
     const t = totales || data.totales || {};
     const sinCruce = Number(t.lineas_sin_cruce || 0);
@@ -314,7 +306,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const usd = Number(t.subtotal_usd || 0);
     $('cards').innerHTML = [
       miniCard('Renglones', nf0.format(Number(t.lineas || 0)), `${nf0.format(Number(t.facturas || 0))} facturas · ${nf0.format(Number(t.clientes || 0))} clientes`),
-      miniCard('Cantidad', `${nf0.format(kgDe(t))} kg`, otrasUnidades(t) || 'suma del filtro'),
+      miniCard('Cantidad', `${nf0.format(Number(t.cantidad || 0))} kg`, 'suma del filtro'),
       miniCard('Subtotal', moneyC(t.subtotal_mxn), 'MXN, sin IVA'),
       miniCard('IVA', moneyC(t.iva_mxn), 'total − subtotal'),
       miniCard('Total', moneyC(t.total_mxn), 'MXN, con IVA'),
@@ -387,15 +379,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Suma de la PÁGINA, rotulada como tal: los totales del filtro completo
   // están arriba y no deben confundirse con esto.
-  // Vista resumen: un renglón por mes × cliente × producto × unidad. Cada
-  // mes abre con su subtotal (cantidad POR unidad y $), del filtro completo,
-  // así se lee aunque el mes cruce de una página a otra.
+  // Vista resumen: un renglón por mes × cliente × producto. Cada mes abre
+  // con su subtotal (kg y $), del filtro completo, así se lee aunque el mes
+  // cruce de una página a otra. La cantidad es kg (cant_surt ya viene en kg).
   const etqMes = (a, m) => `${MESES[m] || m} ${a}`;
-  // Una unidad por renglón, de mayor a menor: en noviembre 2026 (captura del
-  // 10-dic) eran seis unidades en una sola línea y se encimaban con el $.
-  const cantUnidades = (pu) => (pu || []).slice()
-    .sort((a, b) => Number(b.cantidad || 0) - Number(a.cantidad || 0))
-    .map(u => `<div style="white-space:nowrap">${num(u.cantidad)} ${esc(u.unidad)}</div>`).join('');
   function renderResumen() {
     const items = resumen.items || [];
     const p = resumen.paginacion || { total: 0, limit: PAGINA, offset: 0 };
@@ -417,8 +404,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         mesActual = k;
         const m = meses.get(k) || {};
         filas.push(`<tr style="background:var(--panel2,#f1f5f9);font-weight:700">
-          <td colspan="5">${etqMes(r.anio, r.mes)} <span style="font-weight:400;color:var(--muted);font-size:11px">· subtotal del mes</span></td>
-          <td style="text-align:right;vertical-align:top">${cantUnidades(m.por_unidad)}</td>
+          <td colspan="4">${etqMes(r.anio, r.mes)} <span style="font-weight:400;color:var(--muted);font-size:11px">· subtotal del mes</span></td>
+          <td style="text-align:right;white-space:nowrap">${num(m.cantidad)} kg</td>
           <td style="text-align:right;white-space:nowrap">${money(m.subtotal_mxn)}${Number(m.subtotal_usd || 0)
             ? `<div style="font-size:10px;font-weight:600;color:var(--brand,#2563eb)">US$${Number(m.subtotal_usd).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>` : ''}</td>
           <td></td>
@@ -433,7 +420,6 @@ document.addEventListener('DOMContentLoaded', async () => {
           <div style="font-size:11px;color:var(--muted)">cve ${esc(r.cve_cte)}</div></td>
         <td><span class="chip-compact">${esc(r.cve_prod || '—')}</span>
           <div style="font-size:11px;color:var(--muted)">${esc(r.desc_prod || '')}</div>${ant}</td>
-        <td style="text-align:center;font-size:11px">${esc(r.unidad || '—')}</td>
         <td style="text-align:right">${nf0.format(Number(r.facturas || 0))}</td>
         <td style="text-align:right;white-space:nowrap">${num(r.cantidad)}</td>
         <td style="text-align:right;white-space:nowrap;font-weight:600">${money(r.subtotal_mxn)}${usd}</td>
@@ -443,9 +429,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     $('tabla').innerHTML = `
       <div class="table-wrap"><table><thead><tr>
         <th>Mes</th><th>Cliente</th><th>Producto</th>
-        <th style="text-align:center">Unidad</th>
         <th style="text-align:right">Facturas</th>
-        <th style="text-align:right">Cantidad</th>
+        <th style="text-align:right">Cantidad (kg)</th>
         <th style="text-align:right">Subtotal $</th>
         <th style="text-align:right" title="Subtotal ÷ cantidad">Precio prom.</th>
       </tr></thead><tbody>${filas.join('')}</tbody></table></div>`;
@@ -487,16 +472,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       'Mes': etqMes(r.anio, r.mes), 'Cve cliente': r.cve_cte, 'Cliente': r.cliente_nombre || '',
       'Producto': r.cve_prod || '', 'Descripción': r.desc_prod || '',
       'Claves anteriores': (r.claves_anteriores || []).join(', '),
-      'Unidad': r.unidad || '', 'Facturas': Number(r.facturas || 0),
-      'Cantidad': Number(r.cantidad || 0), 'Subtotal $': Number(r.subtotal_mxn || 0),
+      'Facturas': Number(r.facturas || 0),
+      'Cantidad (kg)': Number(r.cantidad || 0), 'Subtotal $': Number(r.subtotal_mxn || 0),
       'Subtotal USD': Number(r.subtotal_usd || 0) || null,
       'Precio promedio': r.precio_promedio == null ? null : Number(r.precio_promedio),
     }));
     const cols = [
       { k: 'Mes', w: 10 }, { k: 'Cve cliente', w: 12 }, { k: 'Cliente', w: 34 },
       { k: 'Producto', w: 16 }, { k: 'Descripción', w: 40 }, { k: 'Claves anteriores', w: 16 },
-      { k: 'Unidad', w: 9 }, { k: 'Facturas', w: 10, z: '#,##0' },
-      { k: 'Cantidad', w: 14, z: '#,##0.000' }, { k: 'Subtotal $', w: 16, z: '"$"#,##0.00' },
+      { k: 'Facturas', w: 10, z: '#,##0' },
+      { k: 'Cantidad (kg)', w: 14, z: '#,##0.000' }, { k: 'Subtotal $', w: 16, z: '"$"#,##0.00' },
       { k: 'Subtotal USD', w: 15, z: '"$"#,##0.00' }, { k: 'Precio promedio', w: 15, z: '"$"#,##0.0000' },
     ];
     const wb = XLSX.utils.book_new();
@@ -513,13 +498,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     ws['!autofilter'] = { ref: ws['!ref'] };
     XLSX.utils.book_append_sheet(wb, ws, 'Resumen');
-    const filasMes = [];
-    for (const m of meses) for (const u of (m.por_unidad || [])) {
-      filasMes.push({ 'Mes': etqMes(m.anio, m.mes), 'Unidad': u.unidad, 'Cantidad': Number(u.cantidad || 0),
-        'Subtotal $': Number(m.subtotal_mxn || 0), 'Subtotal USD': Number(m.subtotal_usd || 0) || null });
-    }
-    const ws2 = XLSX.utils.json_to_sheet(filasMes, { header: ['Mes', 'Unidad', 'Cantidad', 'Subtotal $', 'Subtotal USD'] });
-    ws2['!cols'] = [{ wch: 10 }, { wch: 9 }, { wch: 14 }, { wch: 16 }, { wch: 15 }];
+    const filasMes = meses.map(m => ({ 'Mes': etqMes(m.anio, m.mes), 'Cantidad (kg)': Number(m.cantidad || 0),
+      'Subtotal $': Number(m.subtotal_mxn || 0), 'Subtotal USD': Number(m.subtotal_usd || 0) || null }));
+    const ws2 = XLSX.utils.json_to_sheet(filasMes, { header: ['Mes', 'Cantidad (kg)', 'Subtotal $', 'Subtotal USD'] });
+    ws2['!cols'] = [{ wch: 10 }, { wch: 14 }, { wch: 16 }, { wch: 15 }];
     XLSX.utils.book_append_sheet(wb, ws2, 'Subtotal por mes');
     const etq = sel('fAnio') || 'todos';
     XLSX.writeFile(wb, `KOGU_facturas_resumen_${etq}${sel('fMes') ? '_' + sel('fMes') : ''}.xlsx`);
