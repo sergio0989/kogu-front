@@ -6,6 +6,8 @@
 //   Teórico       versión vigente a la fecha de la orden × unidades por caja
 //   MP real       Mat_dir de la orden ÷ cajas producidas
 //   MP corregida  MP real con la MP producida en casa (sazonador) al costo de su lote
+// Resumen por mes y componente + gramos por sobre de lo VENDIDO: misma estructura
+// que producidos (Teórico vs real), con interruptor real / MP corregida.
 // Endpoint: GET /protected/cto/produccion-mp/vendido (cto.read)
 // ============================================================
 
@@ -34,8 +36,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   const difCls = (v) => (v == null ? '' : Math.abs(v) > 0.03 ? 'color:var(--danger);font-weight:700' : Math.abs(v) > 0.01 ? 'color:var(--warn);font-weight:600' : 'color:var(--muted)');
   const ptsTxt = (v) => (v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v) * 100, 1) + ' pts');
 
+  // Diferencia por sobre (teórico − real), igual que producidos: lejos de 0 en cualquier sentido = revisar.
+  const difU = (v, base) => {
+    if (v == null) return '';
+    const rel = base ? Math.abs(v) / Math.abs(base) : Math.abs(v);
+    return rel > 0.10 ? 'color:var(--danger);font-weight:700' : rel > 0.03 ? 'color:var(--warn);font-weight:600' : 'color:var(--muted)';
+  };
+  const plural = (u) => (!u ? 'unidades' : /[aeiou]$/i.test(u) ? u + 's' : u + 'es');
+
   const hoy = new Date();
-  let productos = [], seleccion = new Set(), D = null;
+  let productos = [], seleccion = new Set(), D = null, verCorr = false;
 
   if (!document.getElementById('estiloProdVen')) {
     const st = document.createElement('style'); st.id = 'estiloProdVen';
@@ -55,7 +65,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       .tabla-resumen thead tr:first-child th:first-child{position:sticky;left:0;z-index:2;background:#f8fafc;box-shadow:2px 0 0 var(--line)}
       .tabla-resumen .grupo{text-align:center;font-size:12px}
       .tabla-resumen .grupo small{display:block;font-weight:400;color:var(--muted);font-size:11px}
-      .tabla-resumen td.lote{white-space:normal;min-width:160px;max-width:220px;font-size:11.5px}`;
+      .tabla-resumen td.lote{white-space:normal;min-width:160px;max-width:220px;font-size:11.5px}
+      .tabla-resumen .acum{background:#f0f9ff}
+      .tabla-resumen td.comp{font-weight:600;position:sticky;left:0;background:#fff;z-index:1;box-shadow:2px 0 0 var(--line)}
+      .tabla-resumen tr.total td.comp{background:#f8fafc}
+      .table-wrap .tabla-resumen td.claves{white-space:normal;min-width:170px;max-width:240px;line-height:1.9}
+      .tabla-resumen .clave{display:inline-block;white-space:nowrap;font-size:11px;padding:1px 6px;margin:1px 2px 1px 0;border-radius:6px;background:#eef2f7;color:var(--text);font-weight:600}
+      .tabla-resumen .clave.sin{background:transparent;border:1px dashed #cbd5e1;color:#94a3b8;font-weight:400}`;
     document.head.appendChild(st);
   }
 
@@ -80,6 +96,19 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 <div id="avisos" style="margin-top:12px"></div>
 <div id="kpis" class="grid-4" style="margin-top:14px"></div>
+
+<div class="card" style="margin-top:14px">
+  <div class="row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
+    <div style="flex:1 1 420px"><h3 style="margin:0">Resumen por mes y componente</h3>
+      <div class="muted" style="font-size:12px">Costo de MP por <span class="lblUnidad">unidad</span> de <b>lo vendido</b>. Cada venta lleva la MP de la orden que produjo su lote, en proporción a las cajas vendidas; el mes es el de la venta. A la izquierda el teórico; por mes el gasto, el real por <span class="lblUnidad">unidad</span> y la diferencia (teórico − real).</div></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;white-space:nowrap;cursor:pointer" title="Valúa la MP producida en casa (sazonador) al costo de MP de su lote, como la MP corregida del resultado">
+      <input type="checkbox" id="compCorr"/> MP corregida (sazonador al costo de su lote)</label>
+  </div>
+  <div class="table-wrap" style="margin-top:10px"><table id="tComp" class="tabla-resumen"></table></div>
+  <h4 style="margin:16px 0 4px">Gramos por <span class="lblUnidad">unidad</span> · lo vendido</h4>
+  <div class="muted" style="font-size:12px">Solo componentes que se pesan. Diferencia = teórico − real.</div>
+  <div class="table-wrap" style="margin-top:8px"><table id="tGramosV" class="tabla-resumen"></table></div>
+</div>
 
 <div class="card" style="margin-top:14px">
   <h3 style="margin:0">Resultado por mes</h3>
@@ -125,7 +154,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function limpiar(msg) {
     $('kpis').innerHTML = ''; $('avisos').innerHTML = '';
-    ['tMes', 'tLotes'].forEach(id => { $(id).innerHTML = `<tr><td class="muted" style="padding:16px">${esc(msg)}</td></tr>`; });
+    ['tMes', 'tLotes', 'tComp', 'tGramosV'].forEach(id => { $(id).innerHTML = `<tr><td class="muted" style="padding:16px">${esc(msg)}</td></tr>`; });
   }
 
   async function analizar() {
@@ -135,7 +164,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       D = KoguApi.unwrapData(await KoguApi.apiFetch(`${BASE}/vendido?${new URLSearchParams(p)}`));
       if (!D.resumen.length) return limpiar('No hay ventas calculadas de esos productos en el periodo (Costo → Cargas y Calcular).');
-      pintaAvisos(); pintaKpis(); pintaMes(); pintaLotes();
+      document.querySelectorAll('.lblUnidad').forEach(el => { el.textContent = D.unidad || 'unidad'; });
+      pintaAvisos(); pintaKpis(); pintaComponentes(); pintaMes(); pintaLotes();
     } catch (e) { KoguApi.toast(e.message, 'error'); }
     finally { $('btnAnalizar').disabled = false; }
   }
@@ -159,6 +189,91 @@ document.addEventListener('DOMContentLoaded', async () => {
       card('Venta', money(t.venta, 0), `${money(t.cajas ? t.venta / t.cajas : null)} por caja`) +
       card('Contribución MP corregida', pct(t.pct.mp_corr), `${money(t.contrib.mp_corr, 0)} · MP real ${pct(t.pct.mp)}`) +
       card('Contra el teórico', ptsTxt(dif), `teórico ${pct(t.pct.teorico)} · ${money(t.por_caja.teorico)} por caja`, difCls(dif));
+  }
+
+  // ── Resumen por mes (de venta) y componente: misma estructura que producidos ──
+  function pintaComponentes() {
+    const R = D.resumen_componentes || [];
+    if (!R.length) { ['tComp', 'tGramosV'].forEach(id => { $(id).innerHTML = '<tr><td class="muted" style="padding:12px">Sin desglose por componente.</td></tr>'; }); return; }
+    const u = D.unidad || 'unidad';
+    const kCosto = verCorr ? 'costo_corr' : 'costo';
+    const kReal = verCorr ? 'real_corr_por_unidad' : 'real_por_unidad';
+    const kDif = verCorr ? 'dif_corr' : 'dif';
+    const meses = [...new Map(R.map(f => [f.anio * 100 + f.mes, { anio: f.anio, mes: f.mes, unidades: f.unidades }])).values()];
+    const fila = (comp, m) => R.find(f => f.componente === comp && f.anio === m.anio && f.mes === m.mes);
+    const meta = Object.fromEntries((D.componentes || []).map(x => [x.componente, x]));
+    const comps = [...new Set([...(D.componentes || []).map(x => x.componente), ...R.filter(f => f.componente !== 'Total MP').map(f => f.componente)]), 'Total MP'];
+    const uniTot = meses.reduce((s, m) => s + m.unidades, 0);
+    const acum = (comp) => {
+      const fs = meses.map(m => fila(comp, m)).filter(Boolean);
+      if (!fs.length) return null;
+      const costo = fs.reduce((s, f) => s + (f[kCosto] || 0), 0);
+      const uni = fs.reduce((s, f) => s + f.unidades, 0);
+      const conTeo = fs.filter(f => f.teo_por_unidad != null);
+      const uT = conTeo.reduce((s, f) => s + f.unidades, 0);
+      const teo = uT ? conTeo.reduce((s, f) => s + f.teo_por_unidad * f.unidades, 0) / uT : null;
+      const conG = fs.filter(f => f.g_por_unidad_real != null);
+      const uG = conG.reduce((s, f) => s + f.unidades, 0);
+      return { costo, real: costo / uni, teo, dif: teo == null ? null : teo - costo / uni,
+        g: uG ? conG.reduce((s, f) => s + f.g_por_unidad_real * f.unidades, 0) / uG : null };
+    };
+    const clavesHtml = (comp) => {
+      const m = meta[comp]; if (!m) return '';
+      const cons = new Set(m.claves_consumidas || []);
+      return [...new Set([...(m.claves_teorico || []), ...cons])].map(k => cons.has(k) ? `<span class="clave">${esc(k)}</span>` : `<span class="clave sin" title="En el teórico, sin consumo en las órdenes vendidas">${esc(k)}</span>`).join('');
+    };
+    const varios = meses.length > 1;
+    const head = `<thead><tr>
+        <th rowspan="2" style="text-align:left">Componente</th><th rowspan="2" style="text-align:left">Claves MP</th>
+        <th colspan="4" class="grupo teo sep">Teórico<small>por ${esc(u)}</small></th>
+        ${meses.map(m => `<th colspan="3" class="grupo sep">${MES[m.mes]}-${String(m.anio).slice(2)}<small>${n0(m.unidades)} ${esc(plural(D.unidad))} vendidos</small></th>`).join('')}
+        ${varios ? `<th colspan="3" class="grupo sep acum">Acumulado<small>${n0(uniTot)} ${esc(plural(D.unidad))} vendidos</small></th>` : ''}</tr>
+      <tr><th class="num teo sep">Kg</th><th class="num teo">$/kg</th><th class="num teo">Merma</th><th class="num teo">$/${esc(u)}</th>
+        ${meses.map(() => '<th class="num sep">Gasto</th><th class="num">Real</th><th class="num">Dif</th>').join('')}
+        ${varios ? '<th class="num sep acum">Gasto</th><th class="num acum">Real</th><th class="num acum">Dif</th>' : ''}</tr></thead>`;
+    const body = comps.map(comp => {
+      const tot = comp === 'Total MP';
+      const t = meta[comp]?.teo || null;
+      const teoTot = tot ? (meses.map(m => fila(comp, m)).find(f => f && f.teo_por_unidad != null)?.teo_por_unidad ?? null) : null;
+      const a = varios ? acum(comp) : null;
+      return `<tr class="${tot ? 'total' : ''}"><td class="comp">${esc(comp)}</td><td class="claves">${tot ? '' : clavesHtml(comp)}</td>
+        <td class="num teo sep">${t?.kg_por_unidad != null ? fmt(t.kg_por_unidad, 3) : ''}</td>
+        <td class="num teo">${t?.costo_kg != null ? money(t.costo_kg) : ''}</td>
+        <td class="num teo">${t?.merma != null ? fmt(t.merma * 100, 0) + '%' : ''}</td>
+        <td class="num teo" style="font-weight:700">${tot ? money(teoTot) : (t ? money(t.costo_por_unidad) : '—')}</td>
+        ${meses.map(m => {
+          const f = fila(comp, m);
+          if (!f) return '<td class="num sep">—</td><td></td><td></td>';
+          return `<td class="num sep">${money(f[kCosto], 0)}</td><td class="num">${money(f[kReal])}</td>
+            <td class="num" style="${difU(f[kDif], f.teo_por_unidad)}">${f[kDif] == null ? '—' : money(f[kDif])}</td>`;
+        }).join('')}
+        ${a ? `<td class="num sep acum">${money(a.costo, 0)}</td><td class="num acum">${money(a.real)}</td>
+          <td class="num acum" style="${difU(a.dif, a.teo)}">${a.dif == null ? '—' : money(a.dif)}</td>` : (varios ? '<td class="sep acum"></td><td class="acum"></td><td class="acum"></td>' : '')}
+      </tr>`;
+    }).join('');
+    $('tComp').innerHTML = head + `<tbody>${body}</tbody>`;
+
+    const pesados = (D.componentes || []).filter(x => x.teo && x.teo.kg_por_unidad != null).map(x => x.componente);
+    if (!pesados.length) { $('tGramosV').innerHTML = '<tr><td class="muted" style="padding:12px">Sin componentes con gramos teóricos.</td></tr>'; return; }
+    const gHead = `<thead><tr><th style="text-align:left">Componente</th><th style="text-align:left">Claves MP</th><th class="num teo sep">Teórico</th>
+      ${meses.map(m => `<th colspan="2" class="grupo sep">${MES[m.mes]}-${String(m.anio).slice(2)}</th>`).join('')}
+      ${varios ? '<th colspan="2" class="grupo sep acum">Acumulado</th>' : ''}</tr>
+      <tr><th></th><th></th><th class="num teo sep">g</th>${meses.map(() => '<th class="num sep">Real g</th><th class="num">Dif g</th>').join('')}
+      ${varios ? '<th class="num sep acum">Real g</th><th class="num acum">Dif g</th>' : ''}</tr></thead>`;
+    const gBody = pesados.map(comp => {
+      const gTeo = meta[comp].teo.kg_por_unidad * 1000;
+      const a = varios ? acum(comp) : null;
+      return `<tr><td class="comp">${esc(comp)}</td><td class="claves">${clavesHtml(comp)}</td><td class="num teo sep">${fmt(gTeo, 1)}</td>
+        ${meses.map(m => {
+          const f = fila(comp, m);
+          if (!f || f.g_por_unidad_real == null) return '<td class="num sep">—</td><td></td>';
+          const d = gTeo - f.g_por_unidad_real;
+          return `<td class="num sep">${fmt(f.g_por_unidad_real, 1)}</td><td class="num" style="${difU(d, gTeo)}">${fmt(d, 1)}</td>`;
+        }).join('')}
+        ${a && a.g != null ? `<td class="num sep acum">${fmt(a.g, 1)}</td><td class="num acum" style="${difU(gTeo - a.g, gTeo)}">${fmt(gTeo - a.g, 1)}</td>` : (varios ? '<td class="sep acum"></td><td class="acum"></td>' : '')}
+      </tr>`;
+    }).join('');
+    $('tGramosV').innerHTML = gHead + `<tbody>${gBody}</tbody>`;
   }
 
   function pintaMes() {
@@ -204,6 +319,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   $('btnAnalizar').addEventListener('click', analizar);
+  $('compCorr').addEventListener('change', (e) => { verCorr = e.target.checked; if (D) pintaComponentes(); });
   $('anio').addEventListener('change', cargarProductos);
   $('ptExtra').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
