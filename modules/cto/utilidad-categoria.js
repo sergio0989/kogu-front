@@ -64,7 +64,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 </div>
 
 <div id="activos" class="card" style="margin-top:12px;padding:10px 14px;font-size:13px;background:#f8fafc"></div>
-<div id="kpis" class="grid-3" style="margin-top:12px;gap:12px"></div>
+<div id="kpis" style="margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px"></div>
 <div class="card" style="margin-top:12px">
   <div class="muted" style="font-size:12px;margin-bottom:6px">
     <b>%</b> = participación dentro del filtro · <b>Simple</b> = promedio por renglón (como la tabla dinámica de Excel) ·
@@ -75,7 +75,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const mx = (v) => (v == null ? '—' : Number(v).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   const mon = (v) => (v == null ? '—' : '$' + mx(v));
   const kg = (v) => (v == null ? '—' : Number(v).toLocaleString('es-MX', { maximumFractionDigits: 2 }));
-  const pc = (v) => (v == null ? '—' : (Number(v) * 100).toFixed(2) + '%');
+  // Sin "-0.00%": un negativo diminuto se muestra como 0.00%.
+  const pc = (v) => {
+    if (v == null) return '—';
+    const x = Number(v) * 100;
+    return (Math.abs(x) < 0.005 ? 0 : x).toFixed(2) + '%';
+  };
 
   // ── Filtros ───────────────────────────────────────────────
   function filtros() {
@@ -149,8 +154,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function kpi(label, val, sub) {
-    return `<div class="card" style="padding:14px"><div class="muted" style="font-size:12px">${label}</div>
-      <div style="font-size:20px;font-weight:700;margin-top:3px">${val}</div>${sub ? `<div class="muted" style="font-size:12px">${sub}</div>` : ''}</div>`;
+    // Tarjeta compacta: las 6 caben en una fila y la tabla gana espacio.
+    return `<div class="card" style="padding:10px 12px;margin:0"><div class="muted" style="font-size:11px">${label}</div>
+      <div style="font-size:17px;font-weight:700;margin-top:2px;white-space:nowrap">${val}</div>${sub ? `<div class="muted" style="font-size:11px;line-height:1.35">${sub}</div>` : ''}</div>`;
   }
 
   const COLS = [
