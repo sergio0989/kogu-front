@@ -104,6 +104,7 @@
       {href:'/modules/cto/dashboard-bruta.html',label:'📊 Utilidad bruta',perm:'screen.costo'},
       {href:'/modules/cto/dashboard-operacion.html',label:'📊 Utilidad de operación',perm:'screen.costo'},
       {href:'/modules/cto/segmentos.html',label:'📄 Utilidad por segmento',perm:'screen.cto.segmentos'},
+      {href:'/modules/cto/utilidad-categoria.html',label:'🔎 Utilidad por categoría PP',perm:'screen.cto.utilidad_categoria'},
       {href:'/modules/cto/reporte-ejecutivo.html',label:'📄 Reporte ejecutivo (PDF)',perm:'screen.costo'},
       {href:'/modules/cto/eficiencia-comercial.html',label:'🎯 Eficiencia comercial',perm:'screen.costo'},
     ]},
