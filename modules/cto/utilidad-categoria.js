@@ -31,42 +31,37 @@ document.addEventListener('DOMContentLoaded', async () => {
   const st = { clientes: [], clientesNombre: {}, categorias: [], data: null };
 
   const c = $('pageContent');
+  // Barra de filtros compacta: una franja (se acomoda en dos líneas solo si
+  // no cabe). El título ya lo da el encabezado de la página.
+  const L = (t) => `<label class="muted" style="font-size:11px;display:block;margin-bottom:2px">${t}</label>`;
+  const IN = 'padding:5px 8px;height:32px;font-size:13px';
+  const BT = 'padding:5px 12px;font-size:13px;height:32px';
   c.innerHTML = `
-<div class="card">
-  <div class="eyebrow">Costo · Dirección</div>
-  <h2 style="margin:2px 0 12px">Utilidad por categoría PP</h2>
-  <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
-    <div><label class="muted" style="font-size:12px;display:block">Año</label>
-      <input type="number" id="anio" class="input" style="width:90px" value="${now.getFullYear()}"/></div>
-    <div><label class="muted" style="font-size:12px;display:block">Mes</label>
-      <select id="mes" class="input" style="width:140px"><option value="">Todo el año</option>
+<div class="card" style="padding:10px 14px">
+  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end">
+    <div>${L('Año')}<input type="number" id="anio" class="input" style="width:78px;${IN}" value="${now.getFullYear()}"/></div>
+    <div>${L('Mes')}<select id="mes" class="input" style="width:125px;${IN}"><option value="">Todo el año</option>
         ${MESES.map((m, i) => `<option value="${i + 1}">${m}</option>`).join('')}</select></div>
-    <div><label class="muted" style="font-size:12px;display:block">Agrupar por</label>
-      <select id="dim" class="input" style="width:150px">
+    <div>${L('Agrupar por')}<select id="dim" class="input" style="width:130px;${IN}">
         ${Object.entries(DIM_LBL).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
-    <div><label class="muted" style="font-size:12px;display:block">Categoría PP</label>
-      <select id="cat" class="input" style="width:190px"><option value="">Todas</option></select></div>
-    <div><label class="muted" style="font-size:12px;display:block">Sublínea PP</label>
-      <select id="sublinea" class="input" style="width:210px"><option value="">Todas</option></select></div>
-    <div><label class="muted" style="font-size:12px;display:block">Producto</label>
-      <input type="text" id="q" class="input" style="width:170px" placeholder="clave o descripción"/></div>
-    <label style="display:flex;gap:6px;align-items:center;font-size:13px;padding-bottom:8px">
-      <input type="checkbox" id="notas" checked/> Incluir notas de crédito</label>
-  </div>
-  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px">
-    <button class="btn ghost" id="cliBtn">＋ Clientes</button>
-    <div id="cliChips" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+    <div>${L('Categoría PP')}<select id="cat" class="input" style="width:165px;${IN}"><option value="">Todas</option></select></div>
+    <div>${L('Sublínea PP')}<select id="sublinea" class="input" style="width:185px;${IN}"><option value="">Todas</option></select></div>
+    <div>${L('Producto')}<input type="text" id="q" class="input" style="width:150px;${IN}" placeholder="clave o descripción"/></div>
+    <label style="display:flex;gap:5px;align-items:center;font-size:12px;height:32px">
+      <input type="checkbox" id="notas" checked/> Notas</label>
+    <button class="btn ghost" id="cliBtn" style="${BT}">＋ Clientes</button>
+    <div id="cliChips" style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;min-height:32px"></div>
     <span style="flex:1"></span>
-    <button class="btn ghost" id="limpiarBtn">Limpiar filtros</button>
-    <button class="btn ghost" id="xlsBtn">⬇ Excel</button>
-    <button class="btn primary" id="verBtn">Consultar</button>
+    <button class="btn ghost" id="limpiarBtn" style="${BT}">Limpiar</button>
+    <button class="btn ghost" id="xlsBtn" style="${BT}">⬇ Excel</button>
+    <button class="btn primary" id="verBtn" style="${BT}">Consultar</button>
   </div>
 </div>
 
-<div id="activos" class="card" style="margin-top:12px;padding:10px 14px;font-size:13px;background:#f8fafc"></div>
-<div id="kpis" style="margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px"></div>
-<div class="card" style="margin-top:12px">
-  <div class="muted" style="font-size:12px;margin-bottom:6px">
+<div id="activos" class="card" style="margin-top:8px;padding:6px 14px;font-size:12px;background:#f8fafc"></div>
+<div id="kpis" style="margin-top:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px"></div>
+<div class="card" style="margin-top:8px;padding:10px 14px">
+  <div class="muted" style="font-size:11px;margin-bottom:6px">
     <b>%</b> = participación dentro del filtro · <b>Simple</b> = promedio por renglón (como la tabla dinámica de Excel) ·
     <b>Ponderado</b> = Σ importe ÷ Σ kg · <b>Margen</b> = Σ utilidad ÷ Σ ventas. Clic en una fila para abrir el detalle.</div>
   <div style="overflow-x:auto"><table id="tabla" style="width:100%;border-collapse:collapse;font-size:12.5px"></table></div>
@@ -117,7 +112,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function pintarChips() {
     $('cliChips').innerHTML = st.clientes.map((k) =>
-      `<span class="chip" style="background:#e0f2fe;color:#075985;font-size:12px;padding:3px 8px;display:inline-flex;gap:6px;align-items:center">
+      `<span class="chip" style="background:#e0f2fe;color:#075985;font-size:11px;padding:2px 7px;display:inline-flex;gap:6px;align-items:center">
         ${esc(st.clientesNombre[k] || k)} <a href="#" data-quitar="${esc(k)}" style="color:#075985;text-decoration:none;font-weight:700">×</a></span>`).join('');
     $('cliChips').querySelectorAll('[data-quitar]').forEach((a) => a.addEventListener('click', (e) => {
       e.preventDefault();
