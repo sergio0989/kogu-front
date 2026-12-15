@@ -202,7 +202,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
   async function pintaPresupuesto(R) {
     R = R || {};
-    const noComp = (+R.SinTeorico || 0) + (+R.SinProveedor || 0) + (+R.SinDatos || 0);
+    const noComp = window.KoguComexControl.contarSinComparar(R);
     const nComp = (+R.BajoTabulador || 0) + (+R.SobreTabulador || 0) + (+R.DentroBanda || 0);
     const CC = window.KoguComexControl;
     const pinta = (c) => {
@@ -217,7 +217,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         tarjeta('dentro', '✓ Dentro', '≤10% del teórico') +
         tarjeta('fuera', '◐ Fuera', '10–30% del teórico') +
         tarjeta('revisar', '⚠ Revisar', '>30% · posible teórico desactualizado o costo no capturado') +
-        resKpi('◦ Sin comparar', n0(noComp), 'sin teórico / proveedor / datos', '#f8fafc', '#64748b', '#e2e8f0', 'sincomparar', noComp);
+        resKpi('◦ Sin comparar', n0(noComp), 'sin teórico / proveedor / datos / fuera de escala', '#f8fafc', '#64748b', '#e2e8f0', 'sincomparar', noComp);
       $('presupuesto').querySelectorAll('.resk[data-grupo]').forEach(el => el.addEventListener('click', () => abrirOps(el.dataset.grupo)));
     };
     comparables = [];
@@ -252,7 +252,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!rows.length) return '<div class="muted" style="font-size:12.5px;padding:8px">Sin operaciones en este grupo para el filtro actual.</div>';
     const comp = grupo !== 'sincomparar';
     const CC = window.KoguComexControl;
-    const resChip = (r) => { const m = { BajoTabulador: ['#dbeafe', '#1e40af', '↓ Bajo'], SobreTabulador: ['#fee2e2', '#991b1b', '↑ Sobre'], DentroBanda: ['#dcfce7', '#166534', 'Dentro'], SinTeorico: ['#f1f5f9', '#475569', 'Sin teórico'], SinProveedor: ['#f3e8ff', '#6b21a8', 'Sin prov'], SinDatos: ['#fef9c3', '#854d0e', 'Sin datos'] }[r] || ['#f1f5f9', '#475569', r]; return `<span style="background:${m[0]};color:${m[1]};font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px">${m[2]}</span>`; };
+    const resChip = (r) => { const m = { BajoTabulador: ['#dbeafe', '#1e40af', '↓ Bajo'], SobreTabulador: ['#fee2e2', '#991b1b', '↑ Sobre'], DentroBanda: ['#dcfce7', '#166534', 'Dentro'], SinTeorico: ['#f1f5f9', '#475569', 'Sin teórico'], SinProveedor: ['#f3e8ff', '#6b21a8', 'Sin prov'], SinDatos: ['#fef9c3', '#854d0e', 'Sin datos'], FueraDeEscala: ['#dbeafe', '#1e40af', 'Fuera de escala'] }[r] || ['#f1f5f9', '#475569', r]; return `<span style="background:${m[0]};color:${m[1]};font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px">${m[2]}</span>`; };
     const head = `<thead><tr style="border-bottom:2px solid #e2e8f0;text-align:right;color:#64748b;font-size:11px">
       <th style="text-align:left;padding:6px">Pedimento</th><th style="text-align:left;padding:6px">Proveedor</th><th>Kg</th>
       ${comp ? '<th>Gastos real/kg</th><th>Gastos teó/kg</th><th>Desv.%</th><th>Estado</th><th style="text-align:left;padding:6px">vs costeo</th>' : '<th style="text-align:left;padding:6px">Motivo</th>'}

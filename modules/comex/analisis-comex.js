@@ -471,7 +471,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const opsCache = {};
   const resChip = (r) => {
-    const map = { DentroBanda: ['#dcfce7', '#166534', 'Dentro'], SobreTabulador: ['#fee2e2', '#991b1b', '↑ Sobre'], BajoTabulador: ['#dbeafe', '#1e40af', '↓ Bajo'], SinTeorico: ['#f1f5f9', '#475569', 'Sin teórico'], SinProveedor: ['#f3e8ff', '#6b21a8', 'Sin prov'], SinDatos: ['#fef9c3', '#854d0e', 'Sin datos'] };
+    const map = { DentroBanda: ['#dcfce7', '#166534', 'Dentro'], SobreTabulador: ['#fee2e2', '#991b1b', '↑ Sobre'], BajoTabulador: ['#dbeafe', '#1e40af', '↓ Bajo'], SinTeorico: ['#f1f5f9', '#475569', 'Sin teórico'], SinProveedor: ['#f3e8ff', '#6b21a8', 'Sin prov'], SinDatos: ['#fef9c3', '#854d0e', 'Sin datos'], FueraDeEscala: ['#dbeafe', '#1e40af', 'Fuera de escala'] };
     const m = map[r] || map.SinDatos;
     return `<span style="background:${m[0]};color:${m[1]};font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px">${m[2]}</span>`;
   };

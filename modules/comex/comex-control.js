@@ -62,7 +62,12 @@
   // Estado de una fila de reconciliación: si se midió contra el teórico, su
   // estado por desviación de gastos; si no, el motivo (SinTeorico/SinProveedor/
   // SinDatos). El 'resultado' guardado (banda ±5 %) ya no decide el estado.
-  const MOTIVOS = ['SinTeorico', 'SinProveedor', 'SinDatos'];
+  // FueraDeEscala: op mas chica que la escala mas chica del proveedor (no se
+  // compara; misma regla que Cobertura). Caso Tres Montes nov-2026.
+  const MOTIVOS = ['SinTeorico', 'SinProveedor', 'SinDatos', 'FueraDeEscala'];
+  api.MOTIVOS = MOTIVOS;
+  // Tarjeta "sin comparar" del Resumen: suma de los motivos en el dict de resultados.
+  api.contarSinComparar = (R = {}) => MOTIVOS.reduce((s, k) => s + (Number((R || {})[k]) || 0), 0);
   api.estadoRecon = (r) => {
     if (r && MOTIVOS.includes(r.resultado)) return r.resultado;
     const v = r ? r.desv_total_pct : null;

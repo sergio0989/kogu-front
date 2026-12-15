@@ -209,6 +209,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     SinTeorico:     ['#f1f5f9', '#475569', 'Sin teórico'],
     SinProveedor:   ['#f3e8ff', '#6b21a8', 'Sin proveedor'],
     SinDatos:       ['#fef9c3', '#854d0e', 'Sin datos'],
+    FueraDeEscala:  ['#dbeafe', '#1e40af', 'Fuera de escala'],
   };
   const resChip = (r) => { const m = RES_META[r] || RES_META.SinDatos; return `<span class="chip" style="background:${m[0]};color:${m[1]};font-size:11px;font-weight:800;padding:2px 9px;border-radius:999px">${m[2]}</span>`; };
   // Regla única (comex-control.js): las operaciones medidas se leen por ESTADO
@@ -295,7 +296,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   function renderFiltros() {
     const box = $('reconFiltros'); box.style.display = 'flex';
     const counts = reconState.rows.reduce((a, r) => { const k = claveRecon(r); a[k] = (a[k] || 0) + 1; return a; }, {});
-    const claves = [...ESTADOS, 'SinTeorico', 'SinProveedor', 'SinDatos'];
+    const claves = [...ESTADOS, 'SinTeorico', 'SinProveedor', 'SinDatos', 'FueraDeEscala'];
     const opts = [['', 'Todas', reconState.rows.length], ...claves.map(k => [k, etiquetaClave(k), counts[k] || 0])];
     box.innerHTML = opts.map(([v, lab, n]) => {
       const on = (reconState.filtro || '') === v;
