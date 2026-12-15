@@ -44,11 +44,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         <select id="prov" class="input" style="min-width:220px;max-width:280px"></select></div>
     </div>
   </div>
-  <div id="kpis" style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap"></div>
-  <div style="font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:.04em;margin-top:14px;font-weight:700">Alineación vs teórico · verificación por bloque</div>
-  <div class="muted" style="font-size:11px;margin-top:2px">¿nuestras operaciones están dentro del teórico, y donde no, en qué bloque se desvían?</div>
-  <div id="presupuesto" style="display:flex;gap:10px;margin-top:6px;flex-wrap:wrap"></div>
+  <div id="kpis" style="margin-top:10px;font-size:12.5px;color:#475569"></div>
   <div id="dinero" style="margin-top:12px"></div>
+  <div style="font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:.04em;margin-top:14px;font-weight:700">Operaciones por estado · gastos vs teórico</div>
+  <div class="muted" style="font-size:11px;margin-top:2px">Cuántas operaciones quedaron dentro, fuera o para revisar. Clic en una tarjeta para ver sus folios.</div>
+  <div id="presupuesto" style="display:flex;gap:10px;margin-top:6px;flex-wrap:wrap"></div>
 </div>
 
 <div class="card" style="margin-top:14px">
@@ -424,11 +424,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
 
       const t = d.totales || {};
-      $('kpis').innerHTML =
-        kpi('Operaciones', n0(t.operaciones)) +
-        kpi('Kg importados', compact(t.kg), 'kg') +
-        kpi('Costo total MXN', '$' + compact(t.costo_mxn), 'MXN') +
-        kpi('Costo total USD', '$' + compact(t.costo_usd), 'USD', '#0e7490');
+      // Volumen = contexto del alcance (una línea); el control va primero (titular + tarjetas).
+      $('kpis').innerHTML = `<b>Alcance:</b> ${n0(t.operaciones)} operaciones · ${kg(t.kg)} kg · $${compact(t.costo_mxn)} MXN · $${compact(t.costo_usd)} USD`;
       pintaPresupuesto(d.resultados);
       pintaDesviacion(d.bloques, (d.totales || {}).kg);
       $('tModo').innerHTML = tablaModo(d.porModo || []);

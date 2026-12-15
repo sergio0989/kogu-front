@@ -63,3 +63,21 @@ test('nov: el titular "dentro" avisa el flete internacional en revisar', async (
   const t = txt(await abrir(nov), 'dinero');
   assert.match(t, /Lectura: Diferencia normal; dentro de la tolerancia\. Ojo: el flete internacional va ↑ \+30\.9% \(revisar\)/);
 });
+
+// ── (b) 15-dic: el Resumen abre con el control; el volumen es contexto ────────
+// Captura de dev (Resumen nov-2026): los 4 recuadros de volumen (operaciones, kg,
+// costo MXN/USD) son lo primero y lo mas grande; tarjetas y titular de gastos
+// quedan abajo. Recomendacion aceptada: titular y escalera arriba, luego las
+// tarjetas; el volumen en una franja compacta de una linea.
+test('orden: franja de volumen → titular de gastos → tarjetas por estado', async () => {
+  const w = await abrir();
+  const pos = (id) => [...w.document.querySelectorAll('#kpis, #dinero, #presupuesto')].findIndex((el) => el.id === id);
+  assert.deepEqual(['kpis', 'dinero', 'presupuesto'].map(pos), [0, 1, 2]);
+});
+
+test('volumen en una franja compacta: una linea, sin recuadros grandes', async () => {
+  const w = await abrir();
+  const k = w.document.getElementById('kpis');
+  assert.equal(k.textContent.replace(/\s+/g, ' ').trim(), 'Alcance: 9 operaciones · 63,933 kg · $5.46 M MXN · $297.4 K USD');
+  assert.equal(k.querySelectorAll('div[style*="font-size:26px"]').length, 0, 'sin recuadros de 26px');
+});
