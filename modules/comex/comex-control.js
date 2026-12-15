@@ -195,6 +195,29 @@
     return gs.map((g) => api.lectura(g, { hermanos: gs }));
   };
 
+  // Detalle por operación (Análisis): flete int'l, gastos nacionales y su total,
+  // real vs teórico por kg comparable. El real de flete/nacionales sale de
+  // flete_real_cmp/otros_real_cmp si el back los manda, si no de flete_usd/otros_usd
+  // (detalle por proveedor; en una op con teórico todo su kg es comparable).
+  // Sin teórico comparable → null. Caso IDF 31403 nov-2026: total −34.3 %, flete
+  // +35.2 %, nacionales −75.8 % (falta el bloque nacional, no "los gastos").
+  api.gastosOp = (o = {}) => {
+    const kg = num(o.kg_cmp), tF = num(o.teo_flete), tO = num(o.teo_otros);
+    if (!(kg > 0) || !(tF + tO > 0)) return null;
+    const pick = (a, b) => (o[a] != null && o[a] !== '' ? num(o[a]) : o[b] != null && o[b] !== '' ? num(o[b]) : null);
+    const esc = (r, t) => {
+      const teo = t / kg;
+      if (r == null) return { real: null, teo, desv: null, estado: null, signo: null };
+      const real = r / kg, desv = teo > 0 ? real / teo - 1 : null;
+      return { real, teo, desv, estado: api.estado(desv), signo: desv > 0 ? 'sobre' : desv < 0 ? 'bajo' : null };
+    };
+    return {
+      flete: esc(pick('flete_real_cmp', 'flete_usd'), tF),
+      nacionales: esc(pick('otros_real_cmp', 'otros_usd'), tO),
+      total: esc(num(o.gastos_real_cmp), tF + tO),
+    };
+  };
+
   // Opciones del selector de periodo de Análisis. Solo se elige un periodo con
   // operaciones analizables (n_analizable > 0); los demás se muestran
   // deshabilitados con su motivo. Acumulado solo si alguno es analizable.

@@ -503,7 +503,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const ctlOp = (o) => CC.control({ kg: o.kg_cmp, kgMp: o.kg_mp_cmp, mpReal: o.mp_real_mp_cmp, mpTeo: o.teo_mp,
     gastosReal: o.gastos_real_cmp, gastosTeo: Number(o.teo_flete) + Number(o.teo_otros) });
   // El número va en tono neutro; el color del estado lo lleva el chip.
-  const celEst = (d, est, extra = '') => `<td style="padding:4px 6px;white-space:nowrap"><span style="font-weight:700;color:#334155">${CC.pct(d)}</span> ${CC.chip(est)}${extra}</td>`;
+  const flecha = (d) => (d > 0 ? '↑ ' : d < 0 ? '↓ ' : '');
+  const celEst = (d, est, extra = '') => `<td style="padding:4px 6px;white-space:nowrap"><span style="font-weight:700;color:#334155">${flecha(d)}${CC.pct(d)}</span> ${CC.chip(est)}${extra}</td>`;
+  // Escalón de gasto por operación (flete / nacionales / total): desv + chip y real vs teórico.
+  const celEsc = (x) => (!x ? `<td style="padding:4px 6px;color:#94a3b8">—</td>` : x.real == null
+    ? `<td style="padding:4px 6px;color:#94a3b8" title="El detalle no trae este bloque real">— <div class="muted" style="font-size:10px">teó $${usd4(x.teo)}</div></td>`
+    : celEst(x.desv, x.estado, `<div class="muted" style="font-size:10px">$${usd4(x.real)} vs $${usd4(x.teo)}</div>`));
   const celLec = (txt) => `<td style="padding:4px 6px;text-align:left;font-size:11px;color:#475569;max-width:240px;white-space:normal">${esc(txt)}</td>`;
   // arr = operaciones del mismo grupo del drill-down (contexto para la Lectura).
   const opFilaCtl = (o, _i, arr) => {
@@ -516,19 +521,18 @@ document.addEventListener('DOMContentLoaded', async () => {
       <td style="padding:4px 6px;font-weight:700">$${n0(o.costo_usd)}</td>`;
     const g = CC.filaGastos(o);
     if (!(kgc > 0)) return ini + `<td colspan="5" style="padding:4px 6px;color:#94a3b8;text-align:center">— sin teórico comparable (${esc(o.resultado || 's/d')}) —</td>${celLec(CC.lectura(g))}</tr>`;
-    const gR = Number(o.gastos_real_cmp) / kgc, gT = (Number(o.teo_flete) + Number(o.teo_otros)) / kgc;
-    const gD = gT > 0 ? gR / gT - 1 : null;
+    const gOp = CC.gastosOp(o);
     const lec = CC.lectura(g, { hermanos: (arr || []).map(CC.filaGastos) });
     const c = ctlOp(o), cob = Math.round(c.cobMp * 100);
     const mpCel = c.mp
       ? celEst(c.mp.desv, c.mp.estado, `<div class="muted" style="font-size:10px" title="MP real $${usd4(c.mp.real)}/kg vs EXW $${usd4(c.mp.teo)}/kg">$${usd4(c.mp.real)} vs $${usd4(c.mp.teo)}${cob < 100 ? ` · sobre ${cob}% kg` : ''}</div>`)
       : `<td style="padding:4px 6px;color:#94a3b8" title="Ninguna línea de esta operación es del producto de su costeo">sin línea propia</td>`;
     const ddpCel = c.ddp.real == null ? `<td style="padding:4px 6px;color:#94a3b8">—</td>` : celEst(c.ddp.desv, c.ddp.estado);
-    return ini + `<td style="padding:4px 6px">$${usd4(gR)}</td><td style="padding:4px 6px;color:#64748b">$${usd4(gT)}</td>${celEst(gD, CC.estado(gD))}${mpCel}${ddpCel}${celLec(lec)}</tr>`;
+    return ini + `${celEsc(gOp && gOp.flete)}${celEsc(gOp && gOp.nacionales)}${celEsc(gOp && gOp.total)}${mpCel}${ddpCel}${celLec(lec)}</tr>`;
   };
   const opHeadCtl = `<thead><tr style="border-bottom:1px solid #e2e8f0;text-align:right;color:#64748b">
     <th style="text-align:left;padding:4px 6px">Pedimento</th><th style="text-align:left;padding:4px 6px">Periodo</th><th>Escala</th><th>Kg</th><th title="Costo total puesto en almacén (DDP) = mercancía + gastos + arancel. Viene del costo total de SAI al TC del pedimento.">Costo total USD</th>
-    <th>Gastos real/kg</th><th>Gastos teó/kg</th><th>Gastos vs teó</th><th style="${M};padding:4px 6px">MP vs teó</th><th>DDP vs teó</th><th style="text-align:left;padding:4px 6px">Lectura</th></tr></thead>`;
+    <th title="Flete internacional (prorrateo por cantidad en SAI): real vs teórico">Flete int'l</th><th title="Gastos nacionales (prorrateo por peso en SAI): real vs teórico">Gastos nacionales</th><th>Gastos vs teó</th><th style="${M};padding:4px 6px">MP vs teó</th><th>DDP vs teó</th><th style="text-align:left;padding:4px 6px">Lectura</th></tr></thead>`;
 
   // Desglose por modo de transporte (aéreo / marítimo) del proveedor. Solo se
   // muestra si hay más de un modo — separa promedios que mezclan aéreo y marítimo.
