@@ -250,26 +250,28 @@ document.addEventListener('DOMContentLoaded', async () => {
     $('opsClose').addEventListener('click', cerrarModal);
     document.addEventListener('keydown', function esc2(e) { if (e.key === 'Escape') { cerrarModal(); document.removeEventListener('keydown', esc2); } });
   }
-  function tablaOps(rows, grupo) {
+  // lecMap (opcional): fila → Lectura, calculada sobre todas las comparables.
+  function tablaOps(rows, grupo, lecMap) {
     if (!rows.length) return '<div class="muted" style="font-size:12.5px;padding:8px">Sin operaciones en este grupo para el filtro actual.</div>';
     const comp = grupo !== 'sincomparar';
     const CC = window.KoguComexControl;
     const resChip = (r) => { const m = { BajoTabulador: ['#dbeafe', '#1e40af', '↓ Bajo'], SobreTabulador: ['#fee2e2', '#991b1b', '↑ Sobre'], DentroBanda: ['#dcfce7', '#166534', 'Dentro'], SinTeorico: ['#f1f5f9', '#475569', 'Sin teórico'], SinProveedor: ['#f3e8ff', '#6b21a8', 'Sin prov'], SinDatos: ['#fef9c3', '#854d0e', 'Sin datos'], FueraDeEscala: ['#dbeafe', '#1e40af', 'Fuera de escala'] }[r] || ['#f1f5f9', '#475569', r]; return `<span style="background:${m[0]};color:${m[1]};font-size:11px;font-weight:700;padding:1px 8px;border-radius:999px">${m[2]}</span>`; };
     const head = `<thead><tr style="border-bottom:2px solid #e2e8f0;text-align:right;color:#64748b;font-size:11px">
       <th style="text-align:left;padding:6px">Pedimento</th><th style="text-align:left;padding:6px">Proveedor</th><th>Kg</th>
-      ${comp ? '<th>Gastos real/kg</th><th>Gastos teó/kg</th><th>Desv.%</th><th>Estado</th><th style="text-align:left;padding:6px">vs costeo</th>' : '<th style="text-align:left;padding:6px">Motivo</th>'}
+      ${comp ? '<th>Gastos real/kg</th><th>Gastos teó/kg</th><th>Desv.%</th><th>Estado</th><th style="text-align:left;padding:6px">Lectura</th><th style="text-align:left;padding:6px">vs costeo</th>' : '<th style="text-align:left;padding:6px">Motivo</th>'}
       <th>Periodo</th></tr></thead>`;
     const body = rows.map(r => {
       const pv = r.desv_total_pct == null ? null : Number(r.desv_total_pct);
-      const dcol = CC.color(CC.estado(pv)).co;
+      const fl = pv > 0 ? '↑' : pv < 0 ? '↓' : '';
       return `<tr style="border-bottom:1px solid #f1f5f9;text-align:right;font-size:12px">
         <td style="text-align:left;padding:6px;font-weight:700">${esc(r.pedimento || r.no_costeo)}</td>
         <td style="text-align:left;padding:6px">${esc(r.proveedor || '—')}</td>
         <td style="padding:6px">${kg(r.kg_total)}</td>
         ${comp ? `<td style="padding:6px">$${(Number(r.real_total_kg_usd) || 0).toFixed(2)}</td>
           <td style="padding:6px;color:#b45309">$${(Number(r.teo_total_kg_usd) || 0).toFixed(2)}</td>
-          <td style="padding:6px;font-weight:700;color:${dcol}">${CC.pct(pv)}</td>
+          <td style="padding:6px;font-weight:700;color:#334155;white-space:nowrap" title="El color del estado lo lleva el chip">${fl} ${CC.pct(pv)}</td>
           <td style="padding:6px">${CC.chip(CC.estado(pv))}</td>
+          <td style="text-align:left;padding:6px;font-size:11px;color:#475569;max-width:240px;white-space:normal">${esc((lecMap && lecMap.get(r)) || '')}</td>
           <td style="text-align:left;padding:6px;color:#64748b">${r.costeo_folio ? esc(r.costeo_folio) + ' · v' + esc(r.costeo_version) : '—'}</td>`
         : `<td style="text-align:left;padding:6px">${resChip(r.resultado)}</td>`}
         <td style="padding:6px;color:#64748b">${esc(r.periodo)}</td></tr>`;
@@ -281,9 +283,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     modalOps(GRUPO_LBL[grupo] || 'Operaciones', '<div class="muted" style="padding:10px">Cargando folios…</div>');
     if (grupo !== 'sincomparar') {
       const CC = window.KoguComexControl;
+      // Lectura con contexto de TODAS las comparables del alcance.
+      const lecturas = CC.lecturasRecon(comparables);
+      const lecMap = new Map(comparables.map((r, i) => [r, lecturas[i]]));
       const rows = comparables.filter(r => CC.estado(r.desv_total_pct == null ? null : Number(r.desv_total_pct)) === grupo)
         .sort((a, b) => Math.abs(Number(b.desv_total_pct)) - Math.abs(Number(a.desv_total_pct)));
-      const bodyEl = $('opsBody'); if (bodyEl) bodyEl.innerHTML = tablaOps(rows, grupo);
+      const bodyEl = $('opsBody'); if (bodyEl) bodyEl.innerHTML = tablaOps(rows, grupo, lecMap);
       return;
     }
     const qs = filtrosQs();

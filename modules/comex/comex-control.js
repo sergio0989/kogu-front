@@ -174,6 +174,20 @@
     };
   };
 
+  // Fila de reconciliación (real/teórico de gastos por kg + desv_total_pct) en la
+  // forma que lee api.lectura. Y la Lectura de cada fila con contexto de TODAS
+  // las filas dadas (Resumen: todas las comparables del alcance, no solo las del
+  // modal; Cramer 7449 revisar y 7805 dentro caen en modales distintos).
+  api.filaRecon = (r = {}) => {
+    const v = (x) => (x == null || x === '' ? null : Number(x));
+    const desv = v(r.desv_total_pct);
+    return { real: v(r.real_total_kg_usd), teo: v(r.teo_total_kg_usd), desv, estado: api.estado(desv), signo: desv > 0 ? 'sobre' : desv < 0 ? 'bajo' : null };
+  };
+  api.lecturasRecon = (rows) => {
+    const gs = (rows || []).map(api.filaRecon);
+    return gs.map((g) => api.lectura(g, { hermanos: gs }));
+  };
+
   // Opciones del selector de periodo de Análisis. Solo se elige un periodo con
   // operaciones analizables (n_analizable > 0); los demás se muestran
   // deshabilitados con su motivo. Acumulado solo si alguno es analizable.
