@@ -139,6 +139,41 @@
       : 'Muy abajo: gastos sin capturar en SAI o teórico sobreestimado';
   };
 
+  // Escalera de costo (Resumen): Mercancía → + Flete int'l → + Gastos nacionales
+  // → = Gastos → = DDP, real vs teórico por kg, sobre los bloques del alcance
+  // (getResumenBloques). Estado en los escalones de gasto (flete, nacionales y su
+  // total, que es el titular); Mercancía y DDP son informativos (la mercancía
+  // casi siempre empata y diluye la desviación). Mercancía sobre su propia base
+  // (kg_mp: líneas del producto del costeo). Sin operaciones comparables → null.
+  api.escalera = (b, kgTotal) => {
+    b = b || {};
+    const kg = num(b.kg), kgMp = num(b.kg_mp), kgT = num(kgTotal);
+    if (!(num(b.ops) > 0) || !(kg > 0)) return null;
+    const vacio = { real: null, teo: null, desv: null, estado: null, signo: null };
+    const esc = (r, t, conEstado) => {
+      const desv = t > 0 ? r / t - 1 : null;
+      return { real: r, teo: t, desv, estado: conEstado ? api.estado(desv) : null, signo: desv > 0 ? 'sobre' : desv < 0 ? 'bajo' : null };
+    };
+    const mp = kgMp > 0 ? esc(num(b.mp_real) / kgMp, num(b.mp_teo) / kgMp, false) : { ...vacio };
+    const fl = esc(num(b.flete_real) / kg, num(b.flete_teo) / kg, true);
+    const na = esc(num(b.gastos_real) / kg, num(b.gastos_teo) / kg, true);
+    const ga = esc(fl.real + na.real, fl.teo + na.teo, true);
+    ga.difUsd = num(b.flete_real) + num(b.gastos_real) - num(b.flete_teo) - num(b.gastos_teo);
+    ga.lectura = api.lectura(ga);
+    const ddp = mp.real != null ? esc(mp.real + ga.real, mp.teo + ga.teo, false) : { ...vacio };
+    return {
+      kgCmp: kg, kgTotal: kgT, cobKg: kgT > 0 ? kg / kgT : null, kgMp, cobMp: Math.min(kgMp / kg, 1),
+      gastos: ga,
+      filas: [
+        { clave: 'mp', etiqueta: 'Mercancía', ...mp },
+        { clave: 'flete', etiqueta: '+ Flete internacional', ...fl },
+        { clave: 'nacionales', etiqueta: '+ Gastos nacionales', ...na },
+        { clave: 'gastos', etiqueta: '= Gastos (flete + nacionales)', ...ga },
+        { clave: 'ddp', etiqueta: '= DDP (puesto en almacén)', ...ddp },
+      ],
+    };
+  };
+
   // Opciones del selector de periodo de Análisis. Solo se elige un periodo con
   // operaciones analizables (n_analizable > 0); los demás se muestran
   // deshabilitados con su motivo. Acumulado solo si alguno es analizable.

@@ -117,42 +117,44 @@ document.addEventListener('DOMContentLoaded', async () => {
   const pfd = (d) => { if (d == null) return '—'; const p = d * 100; if (Math.abs(p) < 0.05) return '0.0%'; return (p > 0 ? '+' : '') + p.toFixed(1) + '%'; };
   const estChip = (d) => { const e = EST(d); return `<span style="background:${e.bg};color:${e.co};border:1px solid ${e.bd};font-size:11px;font-weight:700;padding:1px 9px;border-radius:999px">${e.t}</span>`; };
 
-  // Panel de control: alineación de la operación (DDP) vs teórico, por bloque.
-  function pintaDesviacion(b) {
-    b = b || {};
-    const kg = Number(b.kg) || 0;
-    if (!b.ops || kg <= 0) { $('dinero').innerHTML = '<div class="muted" style="font-size:12.5px;padding:8px 0">Sin operaciones comparables (con teórico) en el alcance. La verificación aparece cuando hay ops reconciliadas contra un costeo.</div>'; return; }
-    const K = (n) => Number(n) / kg;
-    // MP se mide SOLO sobre las líneas del producto del costeo (base kg_mp);
-    // flete y gastos sobre toda la operación (base kg). Sin kg_mp → MP sin teórico.
-    const kgMp = Number(b.kg_mp) || 0, mpOk = kgMp > 0;
-    const mpT = mpOk ? Number(b.mp_teo) / kgMp : null, mpR = mpOk ? Number(b.mp_real) / kgMp : null;
-    const fleT = K(b.flete_teo), fleR = K(b.flete_real), gasT = K(b.gastos_teo), gasR = K(b.gastos_real);
-    const ddpT = mpOk ? mpT + fleT + gasT : null, ddpR = mpOk ? mpR + fleR + gasR : null;
-    const dv = (r, t) => (r != null && t != null && t > 0) ? (r - t) / t : null;
-    // Regla única (modules/comex/comex-control.js): con MP comparable < 50 % de los kg
-    // el DDP no recibe estado ('MP parcial'); la señal se lee en el bloque Materia prima.
+  // Panel de control: escalera de costo con titular de GASTOS vs teórico (regla
+  // única en comex-control.js: CC.escalera). Mercancía y DDP son informativos.
+  function pintaDesviacion(b, kgTotal) {
     const CC = window.KoguComexControl;
-    const ctlD = CC.control({ kg, kgMp, mpReal: b.mp_real, mpTeo: b.mp_teo, gastosReal: Number(b.flete_real) + Number(b.gastos_real), gastosTeo: Number(b.flete_teo) + Number(b.gastos_teo) }).ddp;
-    const ddpD = dv(ddpR, ddpT);
-    const eDdp = ctlD.estado === 'parcial' ? CC.color('parcial') : EST(ddpD);
-    const cobMp = kg > 0 ? Math.round(kgMp / kg * 100) : 0;
-    const baseDdp = mpOk
-      ? `real $${ddpR.toFixed(4)}/kg vs teórico $${ddpT.toFixed(4)}/kg · base: mercancía sobre ${n0(kgMp)} de ${n0(kg)} kg (${cobMp}%, líneas del producto de su costeo); flete y gastos sobre ${n0(kg)} kg`
-      : `Ninguna línea real es del producto de su costeo: la mercancía no tiene teórico comparable y el DDP no se calcula. Flete y gastos sí se comparan (abajo).`;
-    const head = `<div style="background:${eDdp.bg};border:1px solid ${eDdp.bd};border-radius:12px;padding:14px 18px;display:flex;gap:18px;flex-wrap:wrap;align-items:center">
-      <div style="min-width:280px">
-        <div style="font-size:11px;color:${eDdp.co};text-transform:uppercase;letter-spacing:.04em;font-weight:700">¿La operación estuvo dentro del teórico?</div>
-        <div style="font-size:28px;font-weight:800;color:${eDdp.co};line-height:1.15">${mpOk ? pfd(ddpD) : 'MP sin teórico'} <span style="font-size:14px">DDP total</span></div>
-        <div style="font-size:12px;color:${eDdp.co};opacity:.9">${baseDdp}</div>
-      </div>
-      <div style="align-self:center">${ctlD.estado === 'parcial' ? CC.chip('parcial', 'La mercancía comparable cubre menos del 50 % de los kg: el DDP no recibe estado. Revisa el bloque Materia prima.') : estChip(ddpD)}</div></div>`;
-    const u4 = (v) => v == null ? '—' : '$' + v.toFixed(4);
-    const brow = (lab, teo, real, base) => { const d = dv(real, teo), e = EST(d); return `<tr style="border-bottom:1px solid #f1f5f9;text-align:right"><td style="text-align:left;padding:7px 6px">${lab}</td><td style="padding:7px 6px">${u4(teo)}</td><td style="padding:7px 6px">${u4(real)}</td><td style="padding:7px 6px;font-weight:700;color:${e.co}">${pfd(d)}<div class="muted" style="font-size:10px;font-weight:400">${base}</div></td><td style="padding:7px 6px;text-align:right">${estChip(d)}</td></tr>`; };
+    const e = CC.escalera(b, kgTotal);
+    if (!e) { $('dinero').innerHTML = '<div class="muted" style="font-size:12.5px;padding:8px 0">Sin operaciones comparables (con teórico) en el alcance. La verificación aparece cuando hay ops reconciliadas contra un costeo.</div>'; return; }
+    const g = e.gastos;
+    const u4 = (v) => (v == null ? '—' : '$' + v.toFixed(4));
+    const fl = (x) => (x.signo === 'sobre' ? '↑' : x.signo === 'bajo' ? '↓' : '');
+    const dif = `${g.difUsd < 0 ? '−' : '+'}$${n0(Math.abs(g.difUsd))} USD`;
+    const cob = e.cobKg == null ? '' : ` (${(e.cobKg * 100).toFixed(1)} %)`;
+    const head = `<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 18px;display:flex;gap:18px;flex-wrap:wrap;align-items:center">
+      <div style="min-width:300px;flex:1">
+        <div style="font-size:11px;color:#475569;text-transform:uppercase;letter-spacing:.04em;font-weight:700">¿Los gastos estuvieron dentro del teórico?</div>
+        <div style="font-size:28px;font-weight:800;color:#334155;line-height:1.15">${fl(g)} ${CC.pct(g.desv)} <span style="font-size:14px">gastos</span> ${CC.chip(g.estado)}</div>
+        <div style="font-size:12.5px;color:#475569;margin-top:2px">flete internacional + gastos nacionales · real ${u4(g.real)}/kg vs teórico ${u4(g.teo)}/kg · diferencia ${dif}</div>
+        <div style="font-size:12.5px;color:#334155;margin-top:4px"><b>Lectura:</b> ${esc(g.lectura)}</div>
+        <div class="muted" style="font-size:11.5px;margin-top:4px">Base: sobre ${n0(e.kgCmp)} de ${n0(e.kgTotal)} kg${cob} con teórico comparable.</div>
+      </div></div>`;
+    const celEst = (f) => {
+      if (f.clave === 'mp' || f.clave === 'ddp') return '<span class="muted" style="font-size:11px">informativo</span>';
+      return CC.chip(f.estado);
+    };
+    const nota = {
+      mp: `sobre ${Math.round(e.cobMp * 100)}% de los kg (líneas del producto de su costeo)`,
+      ddp: 'la mercancía diluye la desviación de los gastos',
+    };
+    const filas = e.filas.map((f) => {
+      const sub = f.clave === 'gastos' || f.clave === 'ddp';
+      return `<tr style="border-bottom:1px solid #f1f5f9;text-align:right;${sub ? 'background:#f8fafc;font-weight:700' : ''}">
+        <td style="text-align:left;padding:7px 6px">${esc(f.etiqueta)}${nota[f.clave] ? `<div class="muted" style="font-size:10px;font-weight:400">${nota[f.clave]}</div>` : ''}</td>
+        <td style="padding:7px 6px">${u4(f.teo)}</td><td style="padding:7px 6px">${u4(f.real)}</td>
+        <td style="padding:7px 6px;color:#334155">${fl(f)} ${CC.pct(f.desv)}</td>
+        <td style="padding:7px 6px;text-align:right">${celEst(f)}</td></tr>`;
+    }).join('');
     const tabla = `<table class="table" style="width:100%;font-size:12.5px;font-variant-numeric:tabular-nums;margin-top:12px"><thead><tr style="border-bottom:2px solid #e2e8f0;text-align:right;color:#64748b;font-size:11px">
-      <th style="text-align:left;padding:6px">Bloque (USD/kg)</th><th>Teórico</th><th>Real</th><th>Desviación</th><th style="text-align:right;padding:6px">Estado</th></tr></thead><tbody>
-      ${brow('Materia prima', mpT, mpR, mpOk ? `sobre ${cobMp}% de los kg` : 'sin teórico de su producto')}${brow('Flete internacional', fleT, fleR, 'vs teórico flete')}${brow('Gastos nacionales', gasT, gasR, 'vs teórico gastos')}</tbody></table>`;
-    const rev = [['Materia prima', dv(mpR, mpT)], ['Flete internacional', dv(fleR, fleT)], ['Gastos nacionales', dv(gasR, gasT)]].filter(x => x[1] != null && Math.abs(x[1]) > 0.30).map(x => x[0]);
+      <th style="text-align:left;padding:6px">Escalera de costo (USD/kg)</th><th>Teórico</th><th>Real</th><th>Desviación</th><th style="text-align:right;padding:6px">Estado</th></tr></thead><tbody>${filas}</tbody></table>`;
+    const rev = e.filas.filter((f) => (f.clave === 'flete' || f.clave === 'nacionales') && f.estado === 'revisar').map((f) => f.etiqueta.replace(/^\+ /, ''));
     const alerta = rev.length ? `<div style="margin-top:10px;background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px 12px;font-size:12px;color:#991b1b"><b>⚠ Revisar:</b> desviación &gt;±30% en ${rev.join(', ')}. Posible teórico desactualizado o costo no capturado. Una desviación grande —favorable o no— es señal a revisar, no un logro.</div>` : '';
     $('dinero').innerHTML = head + tabla + alerta;
   }
@@ -423,7 +425,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         kpi('Costo total MXN', '$' + compact(t.costo_mxn), 'MXN') +
         kpi('Costo total USD', '$' + compact(t.costo_usd), 'USD', '#0e7490');
       pintaPresupuesto(d.resultados);
-      pintaDesviacion(d.bloques);
+      pintaDesviacion(d.bloques, (d.totales || {}).kg);
       $('tModo').innerHTML = tablaModo(d.porModo || []);
       $('chart').innerHTML = chartRealVsPpto(d.mensual || []);
       $('tMes').innerHTML = tablaMes(d.mensual || []);
