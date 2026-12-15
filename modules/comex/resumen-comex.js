@@ -133,7 +133,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         <div style="font-size:11px;color:#475569;text-transform:uppercase;letter-spacing:.04em;font-weight:700">¿Los gastos estuvieron dentro del teórico?</div>
         <div style="font-size:28px;font-weight:800;color:#334155;line-height:1.15">${fl(g)} ${CC.pct(g.desv)} <span style="font-size:14px">gastos</span> ${CC.chip(g.estado)}</div>
         <div style="font-size:12.5px;color:#475569;margin-top:2px">flete internacional + gastos nacionales · real ${u4(g.real)}/kg vs teórico ${u4(g.teo)}/kg · diferencia ${dif}</div>
-        <div style="font-size:12.5px;color:#334155;margin-top:4px"><b>Lectura:</b> ${esc(g.lectura)}</div>
+        <div style="font-size:12.5px;color:#334155;margin-top:4px"><b>Lectura:</b> ${esc(e.lectura)}</div>
         <div class="muted" style="font-size:11.5px;margin-top:4px">Base: sobre ${n0(e.kgCmp)} de ${n0(e.kgTotal)} kg${cob} con teórico comparable.</div>
       </div></div>`;
     const celEst = (f) => {

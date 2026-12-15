@@ -77,3 +77,22 @@ test('año 2026: gastos −20.0 % fuera; DDP −5.9 % informativo', () => {
 test('sin operaciones comparables → sin titular (null)', () => {
   assert.equal(C.escalera({ ops: 0, kg: 0 }, 1000), null);
 });
+
+// ── (a) 15-dic: el total puede esconder un escalon en revisar ─────────────
+// Captura de dev (Resumen nov-2026): titular "−7.9 % dentro · Diferencia normal"
+// mientras el flete internacional va +30.9 % (revisar). La Lectura del titular
+// debe avisarlo cuando el total NO esta en revisar.
+test('nov: la Lectura del titular avisa el flete en revisar que el total esconde', () => {
+  const e = C.escalera(NOV.bloques, NOV.kgTotal);
+  assert.equal(e.lectura, 'Diferencia normal; dentro de la tolerancia. Ojo: el flete internacional va ↑ +30.9% (revisar)');
+});
+
+test('oct: el total ya esta en revisar → la Lectura no agrega aviso', () => {
+  const e = C.escalera(OCT.bloques, OCT.kgTotal);
+  assert.equal(e.lectura, e.gastos.lectura);
+});
+
+test('año 2026: ningun escalon en revisar → Lectura general', () => {
+  const e = C.escalera(ANIO.bloques, ANIO.kgTotal);
+  assert.equal(e.lectura, 'Real abajo del teórico; revisar la diferencia');
+});

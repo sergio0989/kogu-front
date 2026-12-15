@@ -161,7 +161,14 @@
     ga.difUsd = num(b.flete_real) + num(b.gastos_real) - num(b.flete_teo) - num(b.gastos_teo);
     ga.lectura = api.lectura(ga);
     const ddp = mp.real != null ? esc(mp.real + ga.real, mp.teo + ga.teo, false) : { ...vacio };
+    // Lectura del titular: si el total NO está en revisar pero un escalón sí, el
+    // total lo esconde (nov-2026: −7.9 % dentro con flete +30.9 %) → se avisa.
+    const fl0 = (x) => (x.signo === 'sobre' ? '↑' : x.signo === 'bajo' ? '↓' : '');
+    const ojo = ga.estado === 'revisar' ? [] : [[fl, 'el flete internacional va'], [na, 'los gastos nacionales van']]
+      .filter(([x]) => x.estado === 'revisar').map(([x, t]) => `${t} ${fl0(x)} ${api.pct(x.desv)} (revisar)`);
+    const lectura = ojo.length ? `${ga.lectura}. Ojo: ${ojo.join(' y ')}` : ga.lectura;
     return {
+      lectura,
       kgCmp: kg, kgTotal: kgT, cobKg: kgT > 0 ? kg / kgT : null, kgMp, cobMp: Math.min(kgMp / kg, 1),
       gastos: ga,
       filas: [
