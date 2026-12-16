@@ -37,8 +37,15 @@ const dom = new JSDOM('<!DOCTYPE html><html><body><div id="app"></div></body></h
   { url: 'https://kogu.test/modules/rc/facturas.html', runScripts: 'outside-only' });
 const { window } = dom;
 const pedidos = [], errores = [], libros = [];
+// hasPerm es el REAL de assets/shell.js; el usuario de esta prueba es de
+// Dirección (ve todos los agentes y el filtro de Agente).
+window.KoguAuth = { requireAuth: () => true, logout: () => {} };
+window.KoguApi = { setBootstrap: () => {} };
+window.eval(fs.readFileSync(new URL('../assets/shell.js', import.meta.url), 'utf8'));
+const hasPermReal = window.KoguShell.hasPerm;
 window.KoguShell = {
-  initShell: async () => { const d = window.document.createElement('div'); d.id = 'pageContent'; window.document.getElementById('app').appendChild(d); return { ok: true }; },
+  initShell: async () => { const d = window.document.createElement('div'); d.id = 'pageContent'; window.document.getElementById('app').appendChild(d); return { ok: true, permisos: ['screen.ventas.direccion'] }; },
+  hasPerm: hasPermReal,
   subscribeEmpresaActivaChange: () => {},
 };
 window.KoguApi = {

@@ -13,7 +13,9 @@
 document.addEventListener('DOMContentLoaded', async () => {
   const PAGE = '/modules/rc/kpi-cliente.html';
   const BASE = '/protected/rc';
-  const PERM = 'screen.ventas.direccion';
+  // Vendedor o Dirección (16-dic-2026). Sin screen.ventas.direccion el backend
+  // recorta a los agentes ligados al usuario.
+  const PERM = ['screen.ventas.direccion', 'screen.ventas.vendedor'];
   const K = window.KoguKpiCliente;
   const LS = 'kogu:rc-kpi-cliente:productos';
 

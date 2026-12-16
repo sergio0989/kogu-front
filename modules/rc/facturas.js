@@ -19,7 +19,9 @@
 document.addEventListener('DOMContentLoaded', async () => {
   const PAGE = '/modules/rc/facturas.html';
   const BASE = '/protected/rc';
-  const PERM = 'screen.ventas.direccion';
+  // Vendedor o Dirección (16-dic-2026). Sin screen.ventas.direccion el backend
+  // recorta a los agentes ligados al usuario.
+  const PERM = ['screen.ventas.direccion', 'screen.ventas.vendedor'];
 
   const b = await KoguShell.initShell({
     currentPage: PAGE,
@@ -133,7 +135,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         <button class="btn" type="button" id="fClienteBtn" style="width:100%;text-align:left;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Todos los clientes</button>
         <input type="hidden" id="fCliente" value=""/>
       </div>
-      <div><div class="label-text">Agente</div><select class="select" id="fAgente"><option value="">Todos</option></select></div>
+      <div id="fAgenteBox"><div class="label-text">Agente</div><select class="select" id="fAgente"><option value="">Todos</option></select></div>
       <div><div class="label-text">Cruce al PP</div>
         <select class="select" id="fCruce">
           <option value="">Todos</option>
@@ -175,6 +177,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   </div>
 
 </div>`;
+
+  // El vendedor solo tiene su agente: el filtro no le sirve. Se oculta el
+  // contenedor (el select sigue existiendo para filtrosActuales); el backend
+  // fuerza sus agentes aunque alguien lo vuelva a mostrar.
+  if (!KoguShell.hasPerm(b, 'screen.ventas.direccion')) $('fAgenteBox').style.display = 'none';
 
   // ── Carga ─────────────────────────────────────────────────────────────────
   function filtrosActuales() {

@@ -1,7 +1,9 @@
 document.addEventListener('DOMContentLoaded', async () => {
   const PAGE = '/modules/rc/nuevas-ventas.html';
   const BASE = '/protected/rc';
-  const PERM = 'screen.ventas.direccion';
+  // Vendedor o Dirección (16-dic-2026). Sin screen.ventas.direccion el backend
+  // recorta a los agentes ligados al usuario.
+  const PERM = ['screen.ventas.direccion', 'screen.ventas.vendedor'];
 
   // ── Ventas nuevas por par (cliente, producto) ───────────────────────────────
   //
@@ -104,6 +106,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   </div>
 
 </div>`;
+
+  // El vendedor solo tiene su agente: el filtro no le sirve. El backend fuerza
+  // sus agentes aunque alguien lo vuelva a mostrar.
+  if (!KoguShell.hasPerm(b, 'screen.ventas.direccion')) document.getElementById('agenteBtn').style.display = 'none';
 
   // ── Estado / helpers ────────────────────────────────────────────────────────
   let data = null;
