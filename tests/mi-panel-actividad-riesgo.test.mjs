@@ -99,7 +99,14 @@ async function arranca() {
       const d = window.document.createElement('div');
       d.id = 'pageContent';
       window.document.getElementById('app').appendChild(d);
-      return { ok: true };
+      // Usuario vendedor (su propio panel). hasPerm con la misma regla que
+      // assets/shell.js: string exacto o arreglo any-of.
+      return { ok: true, permisos: ['screen.ventas.vendedor'] };
+    },
+    hasPerm: (b, p) => {
+      const ps = b?.permissions || b?.permisos || [];
+      if (!p) return true;
+      return Array.isArray(p) ? p.some((x) => ps.includes(x)) : ps.includes(p);
     },
     subscribeEmpresaActivaChange: () => {},
   };

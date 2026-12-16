@@ -187,7 +187,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   anioFilEl.value = String(anioActual);
 
   // Selector de agente (para Dirección/Gerencia: previsualizar cualquier cartera).
+  // Solo Dirección elige agente. El vendedor (idp_agente) no tiene acceso a
+  // /agentes: pedirla daba 403 y el aviso «Sin acceso» (Valeria, 16-dic-2026).
+  // El select se queda oculto porque qsAgenteAnio y Exportar lo leen; vacío,
+  // el backend resuelve la cartera del propio usuario.
+  const puedeElegirAgente = KoguShell.hasPerm(b, 'screen.ventas.direccion');
+  if (!puedeElegirAgente) document.getElementById('agenteSel').style.display = 'none';
+
   async function loadAgentesSel() {
+    if (!puedeElegirAgente) return;
     try {
       const res = await KoguApi.apiFetch(`${BASE}/agentes?activo=true`);
       const ags = KoguApi.unwrapRows(res);
